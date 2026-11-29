@@ -30,6 +30,8 @@ internal sealed partial class WorldProject
             RequireNumericRange(label, number, double.Epsilon, double.MaxValue);
         if (leaf == "oredensity")
             RequireNumericRange(label, number, 0, 10);
+        if (path.Contains("/atmosphericscatteringdata/") && leaf.EndsWith("density", StringComparison.Ordinal))
+            RequireNumericRange(label, number, 0, float.MaxValue);
         if (path.Contains("/temperature/key") && leaf == "time")
             RequireNumericRange(label, number, 0, 180);
         if (path.Contains("solarradiationtemperature") && path.Contains("/key") && leaf == "time")

@@ -8,12 +8,13 @@ namespace WorldCreator;
 public sealed partial class WorldCreatorWindow
 {
     /// <summary>Selects a compatible library copy while keeping all filesystem import controls on Asset Libraries.</summary>
-    private string DrawLibraryAssetDropdown(string key, string currentPath, bool terrainData, string emptyLabel, string? retainedPath = null)
+    private string DrawLibraryAssetDropdown(string key, string currentPath, bool terrainData, string emptyLabel, string? retainedPath = null, bool celestial = false)
     {
         EnsureAssetLibraryLoaded();
         var items = _assetLibraryItems.Where(asset => terrainData
             ? new[] { ".raw", ".data" }.Contains(Path.GetExtension(asset.FullPath).ToLowerInvariant())
-            : Path.GetExtension(asset.FullPath).Equals(".png", StringComparison.OrdinalIgnoreCase)).ToArray();
+            : Path.GetExtension(asset.FullPath).Equals(".png", StringComparison.OrdinalIgnoreCase))
+            .Where(asset => !celestial || asset.Category == "Surface" || asset.Category == "Atmosphere / Sky" || asset.Category == "Other").ToArray();
         var paths = new[] { "" }.Concat(items.Select(asset => asset.FullPath)).ToList();
         var labels = new[] { emptyLabel }.Concat(items.Select(asset => asset.Name + " · " + asset.Category)).ToList();
         if (!string.IsNullOrEmpty(retainedPath) && !paths.Contains(retainedPath!))
@@ -26,5 +27,24 @@ public sealed partial class WorldCreatorWindow
         if (_assetLibraryError != null) GUILayout.Label(_assetLibraryError, _mutedStyle!);
         if (items.Length == 0) GUILayout.Label("Import compatible files on Asset Libraries first.", _mutedStyle!);
         return next >= 0 && next < paths.Count ? paths[next] : currentPath;
+    }
+
+    /// <summary>Shows a small raw texture preview alongside the celestial appearance picker.</summary>
+    private string DrawCelestialTexturePicker(string key, string path, string emptyLabel, bool isStar, string? retainedPath = null)
+    {
+        GUILayout.BeginHorizontal();
+        GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
+        path = DrawLibraryAssetDropdown(key, path, false, emptyLabel, retainedPath ?? path, celestial: true);
+        GUILayout.EndVertical();
+        GUILayout.Space(8f);
+        var thumbnail = GUILayoutUtility.GetRect(52f, 38f, GUILayout.ExpandWidth(false));
+        if (Event.current.type == EventType.Repaint && !string.IsNullOrEmpty(path))
+        {
+            RefreshCelestialDraftSurface(path, isStar);
+            if (!_celestialDraftTextureUnavailable)
+                GUI.DrawTexture(thumbnail, _celestialDraftSurface!, ScaleMode.ScaleToFit, true);
+        }
+        GUILayout.EndHorizontal();
+        return path;
     }
 }

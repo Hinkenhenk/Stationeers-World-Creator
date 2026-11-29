@@ -12,6 +12,28 @@ public sealed partial class WorldCreatorWindow
     private int _savedWeatherSelection;
     private string _newWeatherId = "WCWeather_MyEffect";
     private string _newWeatherName = "My Weather Effect";
+
+    private void DrawWeatherHaze()
+    {
+        var controls = _project!.WeatherHazeFields;
+        GUILayout.BeginVertical(_cardStyle!, GUILayout.ExpandWidth(true));
+        GUILayout.Label("OUTDOOR HAZE", _sectionStyle!);
+        GUILayout.Label("Sets this world's base haze. Storm fog is configured on the weather effect.", _mutedStyle!);
+        GUILayout.Space(10);
+        DrawWorldField(controls[0].Field, "", controls[0].Title);
+        GUILayout.Space(8);
+        GUILayout.BeginHorizontal();
+        for (var i = 1; i < controls.Count; i++)
+        {
+            if (i > 1) GUILayout.Space(16);
+            var control = controls[i];
+            DrawWorldField(control.Field, "", control.Title);
+        }
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
+        GUILayout.EndVertical();
+    }
+
     /// <summary>Arranges installed presets, saved custom weather and new-effect creation controls.</summary>
     private void DrawWeatherControls()
     {

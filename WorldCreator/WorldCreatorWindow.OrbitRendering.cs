@@ -25,6 +25,11 @@ public sealed partial class WorldCreatorWindow
     private string? _orbitPrimaryBodyIdRendered;
     private bool _orbitPrimaryIsBlackHole;
     private bool _orbitPrimaryIsStar;
+    private WorldProject.StarAppearance? _orbitStarAppearance;
+    private Color _orbitStarTint = Color.white;
+    private Color _orbitDaylight = Color.white;
+    private float? _orbitStarGlow;
+    private (bool Generated, bool Neutral) _orbitPrimarySurfaceMode;
     private string? _orbitGroundTexturePath;
     private byte[]? _orbitGroundTextureData;
     /// <summary>Refreshes sphere textures and render resources, then renders only when preview inputs changed.</summary>
@@ -115,32 +120,22 @@ public sealed partial class WorldCreatorWindow
     }
 
     /// <summary>Renders a textured sphere into its target while restoring material, lighting and render state.</summary>
-    private void RenderOrbitSphere(Texture2D surface, RenderTexture target, bool emissive)
+    private void RenderOrbitSphere(Texture2D surface, RenderTexture target, bool emissive, Color? tint = null, float? glow = null)
     {
         var material = _orbitSphereMaterial!;
         var camera = _orbitSphereCamera!;
         var originalShader = material.shader;
+        var originalMainTexture = material.mainTexture;
+        var originalColour = material.HasProperty("_Color") ? material.color : Color.white;
+        var originalEmissionTexture = material.HasProperty("_EmissionMap") ? material.GetTexture("_EmissionMap") : null;
+        var originalEmissionColour = material.HasProperty("_EmissionColor") ? material.GetColor("_EmissionColor") : Color.black;
+        var originalEmission = material.IsKeywordEnabled("_EMISSION");
         var originalTarget = camera.targetTexture;
         var originalAspect = camera.aspect;
         var originalActive = RenderTexture.active;
         try
         {
-            if (emissive)
-            {
-                var unlit = Shader.Find("Unlit/Texture");
-                if (unlit != null)
-                    material.shader = unlit;
-            }
-
-            material.mainTexture = surface;
-            if (material.HasProperty("_Color"))
-                material.color = Color.white;
-            if (material.HasProperty("_EmissionColor"))
-                material.SetColor("_EmissionColor", emissive ? new Color(.75f, .31f, .04f) : Color.black);
-            if (emissive)
-                material.EnableKeyword("_EMISSION");
-            else
-                material.DisableKeyword("_EMISSION");
+            ConfigureOrbitSphereMaterial(material, originalShader, surface, emissive, tint, glow);
             camera.targetTexture = target;
             // The same camera also renders the wide orbit chart; never inherit that aspect for the square globe.
             camera.aspect = (float)target.width / target.height;
@@ -153,17 +148,47 @@ public sealed partial class WorldCreatorWindow
             camera.aspect = originalAspect;
             RenderTexture.active = originalActive;
             material.shader = originalShader;
+            material.mainTexture = originalMainTexture;
+            if (material.HasProperty("_Color")) material.color = originalColour;
+            if (material.HasProperty("_EmissionMap")) material.SetTexture("_EmissionMap", originalEmissionTexture);
+            if (material.HasProperty("_EmissionColor")) material.SetColor("_EmissionColor", originalEmissionColour);
+            if (originalEmission) material.EnableKeyword("_EMISSION");
+            else material.DisableKeyword("_EMISSION");
         }
     }
 
-    /// <summary>Creates an isolated transparent render target for an orbital body preview.</summary>
-    private static RenderTexture CreateOrbitRenderTexture(string name)
+    /// <summary>Applies the same surface tint and emission in Asset Creator and every orbit camera view.</summary>
+    private static void ConfigureOrbitSphereMaterial(Material material, Shader baseShader, Texture2D surface, bool emissive, Color? tint, float? glow)
     {
-        var texture = new RenderTexture(128, 128, 16, RenderTextureFormat.ARGB32)
+        if (material.shader != baseShader) material.shader = baseShader;
+        var texturedEmission = glow.HasValue && material.HasProperty("_EmissionMap");
+        if (emissive && !texturedEmission)
+        {
+            var unlit = Shader.Find("Unlit/Texture");
+            if (unlit != null) material.shader = unlit;
+        }
+
+        material.mainTexture = surface;
+        if (material.HasProperty("_Color")) material.color = texturedEmission ? Color.black : tint ?? Color.white;
+        if (material.HasProperty("_EmissionMap")) material.SetTexture("_EmissionMap", texturedEmission ? surface : null);
+        if (material.HasProperty("_EmissionColor"))
+        {
+            var emissionColour = emissive ? new Color(.75f, .31f, .04f) : Color.black;
+            if (texturedEmission) emissionColour = (tint ?? Color.white) * glow.GetValueOrDefault();
+            material.SetColor("_EmissionColor", emissionColour);
+        }
+        if (emissive) material.EnableKeyword("_EMISSION");
+        else material.DisableKeyword("_EMISSION");
+    }
+
+    /// <summary>Creates an isolated transparent render target for an orbital body preview.</summary>
+    private static RenderTexture CreateOrbitRenderTexture(string name, int size = 128, int samples = 2)
+    {
+        var texture = new RenderTexture(size, size, 16, RenderTextureFormat.ARGB32)
         {
             name = name,
             hideFlags = HideFlags.HideAndDontSave,
-            antiAliasing = 2
+            antiAliasing = samples
         };
         texture.Create();
         return texture;
@@ -176,10 +201,16 @@ public sealed partial class WorldCreatorWindow
         {
             hideFlags = HideFlags.HideAndDontSave
         };
-        if (texture.LoadImage(data))
-            return texture;
-        Destroy(texture);
-        return null;
+        var loaded = false;
+        try
+        {
+            loaded = ImageConversion.LoadImage(texture, data, markNonReadable: true);
+            return loaded ? texture : null;
+        }
+        finally
+        {
+            if (!loaded) Destroy(texture);
+        }
     }
 
     /// <summary>Reads an existing image file for the orbital preview, otherwise returns no texture.</summary>
@@ -272,7 +303,7 @@ public sealed partial class WorldCreatorWindow
     }
 
     /// <summary>Creates the fallback glowing stellar surface for a primary star.</summary>
-    private static Texture2D CreateSunTexture()
+    private static Texture2D CreateSunTexture(bool neutral = false)
     {
         const int width = 256;
         const int height = 128;
@@ -286,7 +317,8 @@ public sealed partial class WorldCreatorWindow
             for (var x = 0; x < width; x++)
             {
                 var grain = Mathf.PerlinNoise(x * .075f, y * .075f) * .5f + Mathf.PerlinNoise(x * .025f + 7f, y * .025f + 11f) * .5f;
-                pixels[y * width + x] = Color.Lerp(new Color(1f, .24f, .025f), new Color(1f, .82f, .22f), .35f + grain * .65f);
+                pixels[y * width + x] = neutral ? Color.Lerp(new Color(.35f, .35f, .35f), Color.white, grain)
+                    : Color.Lerp(new Color(1f, .24f, .025f), new Color(1f, .82f, .22f), .35f + grain * .65f);
             }
 
         texture.SetPixels(pixels);
@@ -300,17 +332,33 @@ public sealed partial class WorldCreatorWindow
     private void RefreshPrimaryBodyTexture()
     {
         var primaryId = _project?.GetRotationSettings().ParentId ?? "Sun";
-        var customTexture = _project?.GetCustomStarTexture(primaryId);
+        var appearance = _project?.GetCustomStarAppearance(primaryId);
+        if (!ReferenceEquals(_orbitStarAppearance, appearance))
+        {
+            _orbitStarAppearance = appearance;
+            _orbitStarTint = ReadDraftColour(appearance?.SurfaceRgb ?? "1,1,1", Color.white);
+            _orbitDaylight = ReadDraftColour(appearance?.LightRgb ?? "1,1,1", Color.white);
+            _orbitStarGlow = appearance != null && (appearance.Texture != null || _orbitStarTint != Color.white
+                || appearance.Diameter != 4f || appearance.Glow != 1f) ? appearance.Glow : null;
+            _orbitSphereTexturesDirty = true;
+        }
+        var customTexture = appearance?.Texture;
+        var generated = customTexture == null && _orbitStarGlow.HasValue;
+        var surfaceMode = (Generated: generated, Neutral: generated && _orbitStarTint != Color.white);
         var primaryTexturePath = _project?.GetPrimaryBodyTexturePath(primaryId);
-        var primaryIsBlackHole = customTexture == null && (_project?.IsBlackHolePrimary(primaryId) ?? false);
-        var primaryIsStar = !primaryIsBlackHole && (customTexture != null || (_project?.IsStarPrimary(primaryId) ?? false));
-        if (!ReferenceEquals(customTexture, _orbitPrimaryCustomTextureData) || !string.Equals(primaryId, _orbitPrimaryBodyIdRendered, StringComparison.Ordinal) || !string.Equals(primaryTexturePath, _orbitPrimaryTexturePath, StringComparison.OrdinalIgnoreCase))
+        var primaryIsBlackHole = appearance == null && (_project?.IsBlackHolePrimary(primaryId) ?? false);
+        var primaryIsStar = !primaryIsBlackHole && (appearance != null || (_project?.IsStarPrimary(primaryId) ?? false));
+        if (!ReferenceEquals(customTexture, _orbitPrimaryCustomTextureData) || _orbitPrimarySurfaceMode != surfaceMode
+            || _orbitPrimaryIsStar != primaryIsStar || _orbitPrimaryIsBlackHole != primaryIsBlackHole
+            || !string.Equals(primaryId, _orbitPrimaryBodyIdRendered, StringComparison.Ordinal) || !string.Equals(primaryTexturePath, _orbitPrimaryTexturePath, StringComparison.OrdinalIgnoreCase))
         {
             if (_orbitPrimarySurfaceTexture != null)
                 Destroy(_orbitPrimarySurfaceTexture);
-            var primaryData = customTexture == null ? LoadOrbitTextureFile(primaryTexturePath) : LoadOrbitTexture(customTexture);
+            var primaryData = customTexture == null ? (surfaceMode.Generated ? null : LoadOrbitTextureFile(primaryTexturePath)) : LoadOrbitTexture(customTexture);
             _orbitPrimaryCustomTextureData = customTexture;
-            _orbitPrimarySurfaceTexture = primaryData ?? (primaryIsBlackHole ? CreateBlackHoleTexture() : primaryIsStar ? CreateSunTexture() : CreatePrimaryBodyTexture(_project?.GetPrimaryBodyColor(primaryId)));
+            _orbitPrimarySurfaceTexture = primaryData ?? (primaryIsBlackHole ? CreateBlackHoleTexture() : primaryIsStar
+                ? CreateSunTexture(surfaceMode.Neutral) : CreatePrimaryBodyTexture(_project?.GetPrimaryBodyColor(primaryId)));
+            _orbitPrimarySurfaceMode = surfaceMode;
             _orbitPrimaryBodyIdRendered = primaryId;
             _orbitPrimaryTexturePath = primaryTexturePath;
             _orbitPrimaryIsBlackHole = primaryIsBlackHole;

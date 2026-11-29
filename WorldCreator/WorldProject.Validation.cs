@@ -12,6 +12,20 @@ internal sealed partial class WorldProject
 {
     /// <summary>Checks world IDs against the supported filename characters, length and Windows reserved names.</summary>
     internal static bool IsValidWorldId(string id) => Regex.IsMatch(id, @"\A[A-Za-z0-9_]{1,47}\z") && !Regex.IsMatch(id, @"\A(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\z", RegexOptions.IgnoreCase);
+
+    internal static string AvailableGuidedWorldId(string modsDirectory, string name)
+    {
+        var stem = Regex.Replace(name, "[^A-Za-z0-9]+", "_").Trim('_');
+        if (stem.Length == 0) stem = "World";
+        var prefix = "WC_" + stem;
+        for (var count = 1; ; count++)
+        {
+            var suffix = count == 1 ? "" : "_" + count.ToString(CultureInfo.InvariantCulture);
+            var id = prefix.Substring(0, Math.Min(prefix.Length, 47 - suffix.Length)).TrimEnd('_') + suffix;
+            var path = Path.Combine(modsDirectory, "WorldCreator_" + id);
+            if (!Directory.Exists(path) && !File.Exists(path)) return id;
+        }
+    }
     /// <summary>Collects draft errors and terrain warnings before any package files are written.</summary>
     internal List<(bool IsError, string Text)> ValidateForExport(string modsDirectory, string id, string displayName, bool updateExisting = false)
     {
@@ -39,7 +53,7 @@ internal sealed partial class WorldProject
         try { ValidateRotationSettings(); }
         catch (InvalidOperationException error) { issues.Add((true, error.Message)); }
 
-        if (_isBlankProject && CompiledTerrainFiles.Count == 0)
+        if (NeedsBlankTerrainPath && CompiledTerrainFiles.Count == 0)
             issues.Add((false, "This blank world has no compiled terrain. Add compiled terrain before trying to load it in game."));
         else if (CompiledTerrainFiles.Count == 0 && TerrainSourceFiles.Count > 0)
             issues.Add((false, "Terrain source maps are included, but they are not compiled terrain. Compile them with Terrain Tools before loading this world."));
@@ -73,8 +87,18 @@ internal sealed partial class WorldProject
             }
         }
 
-        ValidateStartConditionExport(folder, world);
-        ValidateMapTextExport(folder);
+        var languagePath = Path.Combine(folder, "GameData", "Language", "english.xml");
+        XElement? languageRecords = null;
+        if (File.Exists(languagePath))
+        {
+            var language = XDocument.Load(languagePath).Root;
+            languageRecords = language?.Element("Interface");
+            if (language?.Name != "Language" || (string?)language.Element("Code") != "EN" || languageRecords == null)
+                throw new InvalidDataException("Generated GameData/Language/english.xml must use Stationeers' Language root, EN code and Interface records.");
+        }
+
+        ValidateStartConditionExport(folder, world, languageRecords);
+        ValidateMapTextExport(languageRecords);
         var geographic = world.Element("GeographicRegionData");
         if (_mapRegionNames.Count > 0)
         {
@@ -91,23 +115,23 @@ internal sealed partial class WorldProject
                 .ToArray();
             if (regionColors.Any(color => color.Item1 < 0 || color.Item1 > 255 || color.Item2 < 0 || color.Item2 > 255 || color.Item3 < 0 || color.Item3 > 255) || regionColors.Distinct().Count() != regionColors.Length)
                 throw new InvalidDataException("The geographic region layer contains an invalid or duplicate RGB color.");
+        }
+        if (_mapRegionNames.Count > 0)
+        {
+            var regions = world.Elements("RegionSet").Where(set => set.Element("Texture") != null).Elements("Region").ToArray();
             foreach (var pair in _mapRegionNames)
             {
                 if (string.IsNullOrWhiteSpace(pair.Value))
-                    throw new InvalidDataException("A custom geographic region needs a display name: " + pair.Key);
-                var keyCount = regionSet.Elements("Region").Count(element => (string? )element.Element("Name")?.Attribute("Key") == pair.Key);
-                var languageFile = Path.Combine(folder, "GameData", "Language", "english.xml");
-                var language = File.Exists(languageFile) ? XDocument.Load(languageFile).Root?.Element("Interface") : null;
-                if (keyCount != 1 || language?.Elements("Record").Count(record => (string? )record.Element("Key") == pair.Key && (string? )record.Element("Value") == pair.Value) != 1)
-                    throw new InvalidDataException("A custom geographic region is missing its unique English name record: " + pair.Key);
+                    throw new InvalidDataException("A custom map region needs a display name: " + pair.Key);
+                if (regions.Count(element => (string?)element.Element("Name")?.Attribute("Key") == pair.Key) != 1 ||
+                    languageRecords?.Elements("Record").Count(record => (string?)record.Element("Key") == pair.Key && (string?)record.Element("Value") == pair.Value) != 1)
+                    throw new InvalidDataException("A custom map region is missing its unique English name record: " + pair.Key);
             }
         }
 
         if (weatherNames.Count > 0)
         {
-            var languagePath = Path.Combine(folder, "GameData", "Language", "english.xml");
-            var language = File.Exists(languagePath) ? XDocument.Load(languagePath).Root : null;
-            if (language?.Name != "English" || language.Element("Interface") == null || weatherNames.Any(pair => language.Element("Interface")!.Elements("Record").Count(record => (string? )record.Element("Key") == pair.Key && (string? )record.Element("Value") == pair.Name) != 1))
+            if (languageRecords == null || weatherNames.Any(pair => languageRecords.Elements("Record").Count(record => (string? )record.Element("Key") == pair.Key && (string? )record.Element("Value") == pair.Name) != 1))
                 throw new InvalidDataException("Custom weather names are missing from the generated GameData/Language/english.xml file.");
         }
 
@@ -118,6 +142,11 @@ internal sealed partial class WorldProject
                 throw new InvalidDataException("The custom playable body has no unique matching celestial body definition.");
         }
 
+        ValidateWorldAssetPaths(world, folder);
+    }
+
+    private void ValidateWorldAssetPaths(XElement world, string folder)
+    {
         var gameDataFolder = Path.Combine(folder, "GameData");
         foreach (var attribute in world.DescendantsAndSelf().Attributes("Path"))
         {
@@ -130,7 +159,7 @@ internal sealed partial class WorldProject
     }
 
     /// <summary>Checks generated profile and spawn IDs, item quantities, defaults and lifecycle references.</summary>
-    private void ValidateStartConditionExport(string folder, XElement world)
+    private void ValidateStartConditionExport(string folder, XElement world, XElement? languageRecords)
     {
         if (_customStartConditions.Count == 0 && _customSpawnDefinitions.Count == 0)
             return;
@@ -196,9 +225,7 @@ internal sealed partial class WorldProject
             .ToArray();
         if (expectedLanguage.Length == 0)
             return;
-        var languagePath = Path.Combine(folder, "GameData", "Language", "english.xml");
-        var language = File.Exists(languagePath) ? XDocument.Load(languagePath).Root : null;
-        if (language?.Name != "English" || language.Element("Interface") == null || expectedLanguage.Any(entry => language.Element("Interface")!.Elements("Record").Count(record => (string? )record.Element("Key") == entry.Key && (string? )record.Element("Value") == entry.Value) != 1))
+        if (languageRecords == null || expectedLanguage.Any(entry => languageRecords.Elements("Record").Count(record => (string? )record.Element("Key") == entry.Key && (string? )record.Element("Value") == entry.Value) != 1))
             throw new InvalidDataException("Custom starting-condition and crate names are missing or duplicated in GameData/Language/english.xml.");
     }
 }

@@ -20,6 +20,7 @@ public sealed partial class WorldCreatorWindow
 
     private WorldProject? _spaceMapEditorProject;
     private string _spaceMapEntry = "Low Orbit";
+    private string _spaceMapPresetName = "";
     private string _spaceMapDistance = "400";
     private readonly List<SpaceMapDestinationDraft> _spaceMapDestinations = new List<SpaceMapDestinationDraft>();
 
@@ -31,11 +32,14 @@ public sealed partial class WorldCreatorWindow
         {
             _spaceMapEditorProject = _project;
             LoadSpaceMapCreator(_project.ReadAuthoredSpaceMap());
+            _spaceMapPresetName = "";
         }
 
         GUILayout.BeginVertical(_cardStyle!, GUILayout.ExpandWidth(true));
         GUILayout.Label("CREATE SPACE MAP", _sectionStyle!);
         GUILayout.Label("Add rocket destinations. Each route starts at the entry or an earlier destination.", _mutedStyle!);
+        GUILayout.Label("Preset name (defaults to entry name)");
+        _spaceMapPresetName = GUILayout.TextField(_spaceMapPresetName, 80, _inputStyle!);
         GUILayout.Label("Entry name");
         _spaceMapEntry = GUILayout.TextField(_spaceMapEntry, 80, _inputStyle!);
         GUILayout.Label("Orbit distance");
@@ -46,7 +50,7 @@ public sealed partial class WorldCreatorWindow
             AddSpaceMapDestination();
         if (_spaceMapDestinations.Count > 1 && NativeButton("Remove last destination", _buttonStyle!, GUILayout.Width(225)))
             _spaceMapDestinations.RemoveAt(_spaceMapDestinations.Count - 1);
-        if (NativeButton("Apply map to this world", _primaryButtonStyle!, GUILayout.Width(235)))
+        if (NativeButton("Apply map and save preset", _primaryButtonStyle!, GUILayout.Width(235)))
             ApplySpaceMapCreator();
         GUILayout.EndVertical();
     }
@@ -125,16 +129,23 @@ public sealed partial class WorldCreatorWindow
     {
         try
         {
-            var culture = CultureInfo.InvariantCulture;
-            var destinations = _spaceMapDestinations.Select(node => (node.Name,
-                float.Parse(node.X, NumberStyles.Float, culture), float.Parse(node.Y, NumberStyles.Float, culture),
-                node.Parent, int.Parse(node.Difficulty, culture))).ToArray();
-            _project!.SaveAuthoredSpaceMap(_spaceMapEntry, float.Parse(_spaceMapDistance, NumberStyles.Float, culture), destinations);
+            SaveSpaceMapDraft();
             _status = "Custom space map selected for this world.";
+            SaveCreatedAsset(() => CreatedAssetLibrary.Save(string.IsNullOrWhiteSpace(_spaceMapPresetName) ? _spaceMapEntry : _spaceMapPresetName,
+                CreatedAssetKind.SpaceMap, _project!.ReadAuthoredSpaceMap()!));
         }
         catch (Exception error) when (error is FormatException || error is OverflowException || error is InvalidOperationException)
         {
             _status = error.Message;
         }
+    }
+
+    private void SaveSpaceMapDraft()
+    {
+        var culture = CultureInfo.InvariantCulture;
+        var destinations = _spaceMapDestinations.Select(node => (node.Name,
+            float.Parse(node.X, NumberStyles.Float, culture), float.Parse(node.Y, NumberStyles.Float, culture),
+            node.Parent, int.Parse(node.Difficulty, culture))).ToArray();
+        _project!.SaveAuthoredSpaceMap(_spaceMapEntry, float.Parse(_spaceMapDistance, NumberStyles.Float, culture), destinations);
     }
 }

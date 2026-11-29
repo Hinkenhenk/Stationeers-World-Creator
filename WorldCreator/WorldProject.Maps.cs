@@ -7,6 +7,8 @@ namespace WorldCreator;
 
 internal sealed partial class WorldProject
 {
+    internal byte[]? GetMapLayerTexture(string layerId) => _mapLayerTextures.TryGetValue(layerId, out var png) ? png : null;
+
     /// <summary>Stores edited PNG bytes for a known region-mask layer.</summary>
     internal void SetMapLayerTexture(string layerId, byte[] png)
     {
@@ -34,9 +36,11 @@ internal sealed partial class WorldProject
     }
 
     /// <summary>Creates a project-owned geographic mask with a base region and editable XML fields.</summary>
-    internal string AddGeographicLayer(byte[] initialPng)
+    internal string AddGeographicLayer(byte[] initialPng, bool replaceExisting = false)
     {
-        if (_world.Element("GeographicRegionData") != null)
+        ValidateMapPng(initialPng);
+        var previous = _world.Element("GeographicRegionData");
+        if (previous != null && !replaceExisting)
             throw new InvalidOperationException("This world already has a geographic layer. Add a region to that layer instead.");
         var suffix = 1;
         string id;
@@ -75,7 +79,13 @@ internal sealed partial class WorldProject
             new XElement("DefaultRegionName", new XAttribute("Value", "World")),
             new XElement("RegionSet", new XAttribute("Id", id))
         );
-        if (terrainSettings == null)
+        if (previous != null)
+        {
+            var previousId = (string?)previous.Element("RegionSet")?.Attribute("Id");
+            previous.ReplaceWith(geographicData);
+            RemoveUnusedMapLayer(previousId);
+        }
+        else if (terrainSettings == null)
             _world.Add(geographicData);
         else
             terrainSettings.AddBeforeSelf(geographicData);
@@ -88,8 +98,10 @@ internal sealed partial class WorldProject
         return id;
     }
 
-    /// <summary>Adds a uniquely colored named region to an existing geographic mask.</summary>
-    internal string AddGeographicRegion(string layerId)
+    private static readonly Random GeographicColourRandom = new Random();
+
+    /// <summary>Adds a named region with a unique random colour, or an exact colour when importing a mask.</summary>
+    internal string AddGeographicRegion(string layerId, MapRgbValue? importedColour = null)
     {
         var layer = MapLayers.FirstOrDefault(item => item.Id == layerId) ?? throw new InvalidOperationException("Select a map layer first.");
         if ((string? )_world.Element("GeographicRegionData")?.Element("RegionSet")?.Attribute("Id") != layerId)
@@ -101,27 +113,38 @@ internal sealed partial class WorldProject
             regionId = "WCRegion" + (suffix++).ToString(CultureInfo.InvariantCulture);
         }
         while (layer.Regions.Any(region => region.Id == regionId));
-        var colorIndex = 0;
-        (int, int, int) color = (0, 0, 0);
-        do
+        var usedColours = layer.Regions.Select(region => (region.R << 16) | (region.G << 8) | region.B).ToHashSet();
+        MapRgbValue colour;
+        if (importedColour is { } imported)
         {
-            if (colorIndex > 0xFFFFFF)
-                throw new InvalidOperationException("This geographic layer has used every available RGB color.");
-            color = (colorIndex & 255, (colorIndex >> 8) & 255, (colorIndex >> 16) & 255);
-            colorIndex++;
+            if (usedColours.Contains((imported.R << 16) | (imported.G << 8) | imported.B))
+                throw new InvalidOperationException("That RGB colour is already used by another region in this mask.");
+            colour = imported;
         }
-        while (layer.Regions.Any(region => region.R == color.Item1 && region.G == color.Item2 && region.B == color.Item3));
+        else
+        {
+            var start = GeographicColourRandom.Next(1, 0x1000000);
+            var rgb = start;
+            while (usedColours.Contains(rgb))
+            {
+                rgb = rgb == 0xFFFFFF ? 1 : rgb + 1;
+                if (rgb == start)
+                    throw new InvalidOperationException("This geographic layer has used every available RGB colour.");
+            }
+            colour = new MapRgbValue((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+        }
         var nameKey = regionId + "Name";
-        var definition = _world.Descendants("RegionSet").First(element => (string? )element.Attribute("Id") == layerId);
+        var definition = _world.Descendants("RegionSet").First(element =>
+            (string?)element.Attribute("Id") == layerId && element.Element("Texture") != null);
         definition.Add(new XElement(
             "Region",
             new XAttribute("Id", regionId),
-            new XAttribute("R", color.Item1),
-            new XAttribute("G", color.Item2),
-            new XAttribute("B", color.Item3),
+            new XAttribute("R", colour.R),
+            new XAttribute("G", colour.G),
+            new XAttribute("B", colour.B),
             new XElement("Name", new XAttribute("Key", nameKey))
         ));
-        layer.Regions.Add(new MapLayer.Region(regionId, color.Item1, color.Item2, color.Item3, nameKey));
+        layer.Regions.Add(new MapLayer.Region(regionId, colour.R, colour.G, colour.B, nameKey));
         _mapRegionNames.Add(nameKey, "Region " + (layer.Regions.Count - 1).ToString(CultureInfo.InvariantCulture));
         _structureChanged = true;
         RefreshMapFields();
@@ -209,6 +232,7 @@ internal sealed partial class WorldProject
         foreach (var field in AdvancedFields)
             if (field.Target != null && pending.TryGetValue(field.Target, out var value))
                 field.Value = value;
+        BindWeatherHazeFields();
         if (SpaceMapReference != null) BindSpaceMapReference();
         MapFields.AddRange(AdvancedFields.Where(f => f.Label.IndexOf("/RegionSet", StringComparison.Ordinal) >= 0 || f.Label.IndexOf("/PointOfInterest", StringComparison.Ordinal) >= 0 || f.Label.IndexOf("/PlayableArea", StringComparison.Ordinal) >= 0 || f.Label.IndexOf("/GeographicRegionData", StringComparison.Ordinal) >= 0 || f.Label.IndexOf("/DeepMinablesRegionData", StringComparison.Ordinal) >= 0 || f.Label.IndexOf("/Minables/", StringComparison.Ordinal) >= 0 || f.Label.IndexOf("/DeepMinables/", StringComparison.Ordinal) >= 0));
     }

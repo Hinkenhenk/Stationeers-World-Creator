@@ -18,10 +18,11 @@ internal sealed partial class WorldProject
     }
 
     /// <summary>Replaces this draft's playable-area rules with a private, three-colour area mask.</summary>
-    internal string SetPlayableAreaMask(byte[] png)
+    internal string SetPlayableAreaMask(byte[] png, bool removeOldMask = false, bool replaceCurrent = false)
     {
         ValidateMapPng(png);
-        if (_playableAreaLayerId == null)
+        if (replaceCurrent) _playableAreaLayerId = null;
+        else if (_playableAreaLayerId == null)
             _playableAreaLayerId = MapLayers.FirstOrDefault(layer => layer.Id.EndsWith("_WCPlayableBounds", StringComparison.Ordinal)
                 && layer.Regions.Count == 3 && layer.Regions.Any(region => region.Id == layer.Id + "Valid" && region.G == 255)
                 && IsPlayableAreaLayer(layer.Id))?.Id;
@@ -33,12 +34,16 @@ internal sealed partial class WorldProject
         foreach (var colour in new[] { ("Valid", 0, 255, 0), ("Warning", 0, 0, 255), ("Invalid", 255, 0, 0) })
             if (!layer.Regions.Any(region => region.Id == id + colour.Item1))
                 AddPlayableRegion(definition, layer, colour.Item1, colour.Item2, colour.Item3, colour.Item4);
+        var previous = GuidedMaskLayers(GuidedMapMask.Playable).Select(layer => layer.Id).ToArray();
         _world.Elements("PlayableArea").Remove();
         _world.Add(new XElement("PlayableArea", new XAttribute("Id", id + "WarningArea"), new XAttribute("Rule", "Warning"),
             new XElement("Region", new XAttribute("Id", id + "Warning"))));
         _world.Add(new XElement("PlayableArea", new XAttribute("Id", id + "InvalidArea"), new XAttribute("Rule", "Invalid"),
             new XElement("Region", new XAttribute("Id", id + "Invalid"))));
         SetMapLayerTexture(id, png);
+        if (removeOldMask)
+            foreach (var previousId in previous.Where(previousId => previousId != id))
+                RemoveUnusedMapLayer(previousId);
         RefreshMapFields();
         return id;
     }
@@ -63,11 +68,12 @@ internal sealed partial class WorldProject
     }
 
     /// <summary>Keeps each region's XML definition and preview colour in agreement.</summary>
-    private static void AddPlayableRegion(XElement definition, MapLayer layer, string suffix, int r, int g, int b)
+    private static void AddPlayableRegion(XElement definition, MapLayer layer, string suffix, int r, int g, int b, string? nameKey = null)
     {
         var id = layer.Id + suffix;
-        definition.Add(new XElement("Region", new XAttribute("Id", id), new XAttribute("R", r), new XAttribute("G", g), new XAttribute("B", b)));
-        layer.Regions.Add(new MapLayer.Region(id, r, g, b));
+        definition.Add(new XElement("Region", new XAttribute("Id", id), new XAttribute("R", r), new XAttribute("G", g), new XAttribute("B", b),
+            nameKey == null ? null : new XElement("Name", new XAttribute("Key", nameKey))));
+        layer.Regions.Add(new MapLayer.Region(id, r, g, b, nameKey));
     }
 
     /// <summary>Scopes generated boundary IDs to the exported world so installed custom worlds do not share definitions.</summary>

@@ -10,6 +10,12 @@ public sealed partial class WorldCreatorWindow
     /// <summary>Arranges the editor shell, scrollable page content, footer and fixed navigation sidebar.</summary>
     private void DrawEditorPage()
     {
+        ApplyGuideNavigation();
+        if (_guideStep >= 0 && _project != null)
+        {
+            DrawGuidedSetup();
+            return;
+        }
         DrawEditorHeader();
         GUILayout.BeginHorizontal();
         GUILayout.Space(SidebarWidth + CardSpacing);
@@ -148,7 +154,7 @@ public sealed partial class WorldCreatorWindow
             case 1:
                 return "Gas quantities: moles per 8,000 L. Temperature values: kelvin; curve Time is the input coordinate.";
             case 2:
-                return "Add or remove weather events, then adjust their timing and effects.";
+                return "Edit outdoor haze and manage weather events.";
             case 3:
                 return "Distance uses AU or km as labelled. Changes create a private celestial body; verify orbit in-game.";
             case 4:
@@ -157,6 +163,8 @@ public sealed partial class WorldCreatorWindow
                 return "Source maps can be compiled with the game's Terrain Tools; compiled chunks can be packaged with this world.";
             case 6:
                 return "Advanced XML-backed fields include strings and booleans as well as numbers. Unchanged values and unrecognized nodes are preserved.";
+            case WorldFilesPage:
+                return "Browse the world files on disk. Export your draft changes to update these files.";
             case 7:
                 return "Preview and paint region masks. Painting edits this new world copy and includes a custom mask texture in the created mod.";
             case 8:
@@ -202,6 +210,8 @@ public sealed partial class WorldCreatorWindow
         });
         DrawWorldPresentationCard();
         GUILayout.Space(CardSpacing);
+        DrawWorkshopItemCard();
+        GUILayout.Space(CardSpacing);
     }
 
     /// <summary>Filters Advanced cards immediately as the player types a path, field name or current value.</summary>
@@ -246,6 +256,8 @@ public sealed partial class WorldCreatorWindow
     /// <summary>Arranges weather selection, event timing and weather curve controls.</summary>
     private void DrawWeatherPageCards()
     {
+        DrawWeatherHaze();
+        GUILayout.Space(CardSpacing);
         DrawWeatherControls();
         GUILayout.Space(CardSpacing);
         GUILayout.BeginVertical(_cardStyle!, GUILayout.ExpandWidth(true));
@@ -338,7 +350,10 @@ public sealed partial class WorldCreatorWindow
         }
 
         if (_page == 3 && _project != null)
+        {
             DrawOrbitPreview();
+            DrawCompanionFeatures();
+        }
         if (_page == 7 && _project != null)
         {
             GUILayout.Space(CardSpacing);
@@ -352,6 +367,11 @@ public sealed partial class WorldCreatorWindow
             DrawAssetCreator();
         if (_page == 9 && _project != null)
             DrawAssetLibrary();
+        if (_page == WorldFilesPage && _project != null)
+        {
+            DrawWorldFiles();
+            return;
+        }
         if (_project != null)
         {
             DrawRemainingPageFields();
@@ -366,6 +386,8 @@ public sealed partial class WorldCreatorWindow
         GUILayout.BeginHorizontal(_cardStyle!);
         GUILayout.Label(_status, _mutedStyle!, GUILayout.ExpandWidth(true));
         var mods = ModSearchPaths.LocalMods(Assets.Scripts.Serialization.Settings.CurrentData?.SavePath);
+        var guiEnabled = GUI.enabled;
+        GUI.enabled = guiEnabled && _fileEditText == null;
         if (_project?.CanUpdateExport(mods, _id) == true)
         {
             if (NativeButton("Update world mod", _primaryButtonStyle!, GUILayout.Width(180), GUILayout.Height(34))) ConfirmUpdateWorld();
@@ -373,6 +395,7 @@ public sealed partial class WorldCreatorWindow
         }
         if (NativeButton("Create world mod", _primaryButtonStyle!, GUILayout.Width(170), GUILayout.Height(34)) && _project != null)
             Export();
+        GUI.enabled = guiEnabled;
         GUILayout.EndHorizontal();
         GUILayout.Space(contentRightInset);
         GUILayout.EndHorizontal();

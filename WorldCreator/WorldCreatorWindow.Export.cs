@@ -20,6 +20,8 @@ public sealed partial class WorldCreatorWindow
         ClearExportIssue();
         try
         {
+            if (_deepMiningMixDirty)
+                throw new InvalidOperationException("Apply or cancel the open deep mining ore mix before exporting.");
             if (_mapRgbDrafts.Count > 0)
             {
                 _status = "Map studio → RGB: use three comma-separated integers from 0 to 255 before exporting.";
@@ -29,7 +31,9 @@ public sealed partial class WorldCreatorWindow
             var mods = ModSearchPaths.LocalMods(Assets.Scripts.Serialization.Settings.CurrentData?.SavePath);
             foreach (var layerId in _editedMapLayers)
                 _project!.SetMapLayerTexture(layerId, _mapLayerPreviews[layerId].EncodeToPNG());
-            var target = _project!.Export(mods, _id, _name, updateExisting);
+            var target = _project!.Export(mods, _id, _name, updateExisting,
+                _workshopIdDraft is { } draft && draft.Project == _project && draft.WorldId == _id && draft.Edited ? draft.Value : null,
+                _guideStep >= 0 ? ValidateNativeWorldXml : null);
             _status = (updateExisting ? "Updated " : "Created ") + target + ". Restart Stationeers to use the exported settings.";
             if (_project.LastExportBackup != null) _status += " Backup: " + _project.LastExportBackup;
             if (_project.ExportWarnings.Count > 0)
@@ -66,6 +70,7 @@ public sealed partial class WorldCreatorWindow
     {
         if (field != null)
         {
+            if (_project!.WeatherHazeFields.Any(control => control.Field == field)) return 2;
             if (_project!.AdvancedFields.Contains(field)) return 6;
             if (_project.AtmosphereFields.Contains(field)) return 1;
             if (_project.WeatherFields.Contains(field)) return 2;
@@ -73,6 +78,7 @@ public sealed partial class WorldCreatorWindow
             if (_project.ResourceFields.Contains(field)) return 4;
         }
         if (message.IndexOf("Orbit & seasons", StringComparison.OrdinalIgnoreCase) >= 0) return 3;
+        if (message.IndexOf("deep mining", StringComparison.OrdinalIgnoreCase) >= 0) return 7;
         if (message.IndexOf("crate", StringComparison.OrdinalIgnoreCase) >= 0 || message.IndexOf("spawn", StringComparison.OrdinalIgnoreCase) >= 0 || message.IndexOf("start condition", StringComparison.OrdinalIgnoreCase) >= 0) return 8;
         return 0;
     }
@@ -111,7 +117,7 @@ public sealed partial class WorldCreatorWindow
         GUILayout.BeginVertical(_cardStyle!);
         DrawExportName(new GUIContent(_exportIssueIsWarning ? "Export warning" : _exportIssueName), !_exportIssueIsWarning, _sectionStyle!);
         GUILayout.Label(_exportIssue, _mutedStyle!);
-        if (NativeButton(_exportIssueField == null ? "Open " + Pages[_exportIssuePage] : "Show affected field", _buttonStyle!, GUILayout.Width(230), GUILayout.Height(32)))
+        if (_guideStep < 0 && NativeButton(_exportIssueField == null ? "Open " + Pages[_exportIssuePage] : "Show affected field", _buttonStyle!, GUILayout.Width(230), GUILayout.Height(32)))
         {
             _pendingPage = _exportIssuePage;
             if (_exportIssuePage == 6 && _exportIssueField != null) _advancedFilter = _exportIssueField.Label;

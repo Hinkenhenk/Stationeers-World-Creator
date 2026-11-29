@@ -57,6 +57,7 @@ public sealed partial class WorldCreatorWindow
         texture.SetPixels32(pixels);
         texture.Apply(false, false);
         _editedMapLayers.Add(layer.Id);
+        MarkGuidedMaskUnsaved();
         CachePoiPositions(layer, texture);
     }
     /// <summary>Aligns a colour cube with the centre of a standard input row.</summary>

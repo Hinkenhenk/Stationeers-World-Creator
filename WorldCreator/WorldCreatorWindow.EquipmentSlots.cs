@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Xml.Linq;
+using Assets.Scripts;
 using Assets.Scripts.Objects;
 using UnityEngine;
 
@@ -35,9 +36,10 @@ public sealed partial class WorldCreatorWindow
         GUILayout.Label(EquipmentViewName(selected), _sectionStyle!);
         var enabled = GUI.enabled;
         GUI.enabled = enabled && _project!.CanEditEquipment(conditionId);
-        DrawEquipmentContainerActions(conditionId, selected.Element);
-        DrawEquipmentAtmosphere(conditionId, selected.Element);
         var parent = EquipmentParent(selected.Element, selected.Event);
+        DrawEquipmentContainerActions(conditionId, selected.Element);
+        DrawEquipmentOptions(conditionId, selected.Element, parent);
+        DrawEquipmentAtmosphere(conditionId, selected.Element);
         if (parent?.Slots == null || parent.Slots.Count == 0)
         {
             if (parent != null && EquipmentPrefabRules.MaximumQuantity(parent) > 1)
@@ -89,6 +91,45 @@ public sealed partial class WorldCreatorWindow
         if (NativeButton("Remove selected", _buttonStyle!, GUILayout.Width(160), GUILayout.Height(30)))
             QueueEquipmentRemoval(conditionId, container);
         GUILayout.EndHorizontal();
+        GUILayout.Space(10);
+    }
+
+    private void DrawEquipmentColour(string conditionId, XElement item, Thing? prefab)
+    {
+        var stored = (string?)item.Element("Color")?.Attribute("Id");
+        if (item.Name == "Spawn" || (stored == null && prefab?.IsPaintable != true)) return;
+
+        var palette = GameManager.Instance?.CustomColors;
+        var options = new List<(string? Id, string Label)> { (null, "Prefab default") };
+        if (palette != null)
+            foreach (var swatch in palette)
+            {
+                if (swatch?.Normal == null) continue;
+                var id = swatch.Normal.name;
+                if (string.IsNullOrWhiteSpace(id)) continue;
+                var name = swatch.DisplayName;
+                options.Add((id, string.IsNullOrWhiteSpace(name) ? HumanizeXmlName(id) : name));
+            }
+
+        // Stationeers accepts both bare and prefixed swatch IDs in the XML.
+        var canonical = stored != null && !stored.Contains("Color") ? "Color" + stored : stored;
+        var selected = options.FindIndex(option => string.Equals(option.Id, canonical, StringComparison.OrdinalIgnoreCase));
+        var available = options.Count;
+        if (selected < 0)
+        {
+            selected = options.Count;
+            options.Add((stored, stored + " (unavailable)"));
+        }
+
+        GUILayout.BeginHorizontal();
+        GUILayout.Label("Colour", _mutedStyle!, GUILayout.Width(60));
+        var next = NativeDropdown("equipment-colour", selected, options.Select(option => option.Label).ToArray(),
+            _buttonStyle!, GUILayout.MaxWidth(260), GUILayout.Height(32));
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
+        if (next != selected && next >= 0 && next < available)
+            _pendingEquipmentChange = () => _project!.SetEquipmentColour(conditionId, item, options[next].Id,
+                id => GameManager.Instance != null && GameManager.GetColorSwatch(id) != null);
         GUILayout.Space(10);
     }
 

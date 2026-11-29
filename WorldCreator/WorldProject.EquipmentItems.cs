@@ -23,6 +23,67 @@ internal sealed partial class WorldProject
         _structureChanged = true;
     }
 
+    internal void SetEquipmentColour(string conditionId, XElement item, string? colourId, Func<string, bool> isInstalledColour)
+    {
+        if (colourId != null && (string.IsNullOrWhiteSpace(colourId) || !isInstalledColour(colourId)))
+            throw new InvalidOperationException("Select an installed paint colour for this item.");
+        SetEquipmentSpawnValue(conditionId, item, "Color", "Id", colourId);
+    }
+
+    internal void SetEquipmentCharge(string conditionId, XElement item, string? state, Func<string, bool> isChargeState)
+    {
+        if (state != null && !isChargeState(state))
+            throw new InvalidOperationException("Select an installed battery charge state.");
+        SetEquipmentSpawnValue(conditionId, item, "Charge", "State", state);
+    }
+
+    internal void SetEquipmentFill(string conditionId, XElement item, double? percent)
+    {
+        if (percent is double value && (double.IsNaN(value) || value < 0 || value > 100))
+            throw new InvalidOperationException("Enter a fill percentage from 0 to 100.");
+        SetEquipmentSpawnValue(conditionId, item, "Percent", "Value",
+            (percent / 100)?.ToString("R", CultureInfo.InvariantCulture));
+    }
+
+    internal void SetEquipmentReagent(string conditionId, XElement item, string reagent, double grams, Func<string, bool> isReagent)
+    {
+        if (!isReagent(reagent) || double.IsNaN(grams) || double.IsInfinity(grams) || grams < 0)
+            throw new InvalidOperationException("Select a supported reagent and enter a non-negative amount in grams.");
+        var mixture = RequireEquipmentSpawnAction(conditionId, item, "Reagents");
+        if (mixture == null)
+        {
+            mixture = new XElement("Reagents");
+            item.Add(mixture);
+        }
+        mixture.SetAttributeValue(reagent, grams == 0 ? null : grams.ToString("R", CultureInfo.InvariantCulture));
+        _structureChanged = true;
+    }
+
+    internal void ResetEquipmentReagents(string conditionId, XElement item)
+    {
+        RequireEquipmentSpawnAction(conditionId, item, "Reagents")?.Remove();
+        _structureChanged = true;
+    }
+
+    private XElement? RequireEquipmentSpawnAction(string conditionId, XElement item, string name)
+    {
+        RequireEditableEquipment(conditionId, item);
+        if (item.Name == "Spawn") throw new InvalidOperationException("Select a physical equipment item.");
+        return item.Element(name);
+    }
+
+    private void SetEquipmentSpawnValue(string conditionId, XElement item, string actionName, string attribute, string? value)
+    {
+        var action = RequireEquipmentSpawnAction(conditionId, item, actionName);
+        if (value == null)
+            action?.Remove();
+        else if (action == null)
+            item.Add(new XElement(actionName, new XAttribute(attribute, value)));
+        else
+            action.SetAttributeValue(attribute, value);
+        _structureChanged = true;
+    }
+
     /// <summary>Returns a private container label or the readable catalog name without changing the XML.</summary>
     internal string GetEquipmentName(XElement item)
     {

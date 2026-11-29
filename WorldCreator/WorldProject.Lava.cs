@@ -38,9 +38,14 @@ internal sealed partial class WorldProject
         if (!string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Choose a PNG image.");
         using var reader = new BinaryReader(File.OpenRead(path));
-        var header = reader.ReadBytes(24);
+        return ReadPngSize(reader.ReadBytes(24));
+    }
+
+    /// <summary>Reads the dimensions from the header of the supplied PNG bytes.</summary>
+    private static (int Width, int Height) ReadPngSize(byte[] header)
+    {
         var signature = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82 };
-        if (header.Length != 24)
+        if (header.Length < 24)
             throw new InvalidOperationException("PNG header is incomplete.");
         for (var i = 0; i < signature.Length; i++)
             if (header[i] != signature[i])

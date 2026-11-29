@@ -72,6 +72,11 @@ internal sealed partial class WorldProject
         var atmosphere = _world.Element("GlobalAtmosphere");
         if (atmosphere != null)
             AddEditableTree(AtmosphereFields, atmosphere, "Atmosphere");
+        InitializeResourceFields();
+    }
+
+    private void InitializeResourceFields()
+    {
         foreach (var region in _world.Elements("Minables"))
             AddEditableAttributes(ResourceFields, region, "Surface resources [" + ((string? )region.Attribute("Id") ?? "unnamed") + "]");
         foreach (var region in _world.Elements("DeepMinables"))

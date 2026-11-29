@@ -74,6 +74,8 @@ internal sealed partial class WorldProject
     /// <summary>Identifies star-like primary bodies from their loaded celestial definition.</summary>
     internal bool IsStarPrimary(string id)
     {
+        if (CelestialCatalog.Entries.TryGetValue(id, out var entry) && entry.Primary != null)
+            return !IsBlackHolePrimary(id);
         return id.Equals("Sun", StringComparison.OrdinalIgnoreCase) || id.IndexOf("star", StringComparison.OrdinalIgnoreCase) >= 0 || FindPrimaryBodyDefinition(id)?.Name.LocalName.Equals("Star", StringComparison.OrdinalIgnoreCase) == true;
     }
 

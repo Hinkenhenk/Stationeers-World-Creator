@@ -45,18 +45,11 @@ public sealed partial class WorldCreatorWindow
     /// <summary>Shows the selected topic's descriptions and the guide for building a world from scratch.</summary>
     private void DrawHelpPage(int windowId)
     {
-        if (_helpBodyStyle == null)
-            _helpBodyStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 16,
-                wordWrap = true,
-                alignment = TextAnchor.UpperLeft,
-                stretchWidth = true
-            };
-        GUILayout.Label("HELP · " + (_helpTopic < 0 ? "CREATE A WORLD FROM SCRATCH" : Pages[_helpPage].ToUpperInvariant()), _titleStyle!);
+        var topicName = _guideStep >= 0 ? CurrentGuideChapter.Title : Pages[_helpPage];
+        GUILayout.Label("HELP · " + (_helpTopic < 0 ? "CREATE A WORLD FROM SCRATCH" : topicName.ToUpperInvariant()), _titleStyle!);
         GUILayout.Space(12);
         GUILayout.BeginHorizontal();
-        if (NativeButton("This page: " + Pages[_helpPage], _helpTopic >= 0 ? _primaryButtonStyle! : _buttonStyle!, GUILayout.Height(36)))
+        if (NativeButton("This page: " + topicName, _helpTopic >= 0 ? _primaryButtonStyle! : _buttonStyle!, GUILayout.Height(36)))
             _pendingHelpTopic = _helpPage;
         GUILayout.Space(10);
         if (NativeButton("Create a world from scratch", _helpTopic < 0 ? _primaryButtonStyle! : _buttonStyle!, GUILayout.Height(36)))
@@ -64,17 +57,9 @@ public sealed partial class WorldCreatorWindow
         GUILayout.EndHorizontal();
         GUILayout.Space(CardSpacing);
         _helpScroll = GUILayout.BeginScrollView(_helpScroll, false, true, GUILayout.ExpandHeight(true));
-        var sections = _helpTopic < 0 ? EditorHelp.GettingStarted : EditorHelp.Pages[_helpPage];
-        foreach (var section in sections)
-        {
-            GUILayout.BeginVertical(_cardStyle!);
-            GUILayout.Label(section.Title, _sectionStyle!);
-            GUILayout.Space(6);
-            GUILayout.Label(section.Body, _helpBodyStyle);
-            GUILayout.EndVertical();
-            GUILayout.Space(CardSpacing);
-        }
-
+        var sections = _helpTopic < 0 ? EditorHelp.GettingStarted : _guideStep >= 0
+            ? CurrentGuideChapter.Sections : EditorHelp.Pages[_helpPage];
+        DrawHelpSections(sections, cards: true);
         GUILayout.EndScrollView();
         GUILayout.Space(12);
         GUILayout.BeginHorizontal();
@@ -83,5 +68,22 @@ public sealed partial class WorldCreatorWindow
         if (NativeButton("Close help", _buttonStyle!, GUILayout.Width(160), GUILayout.Height(36)))
             _pendingHelpClose = true;
         GUILayout.EndHorizontal();
+    }
+
+    private void DrawHelpSections((string Title, string Body)[] sections, bool cards)
+    {
+        _helpBodyStyle ??= new GUIStyle(GUI.skin.label)
+        {
+            fontSize = 16, wordWrap = true, alignment = TextAnchor.UpperLeft, stretchWidth = true
+        };
+        foreach (var section in sections)
+        {
+            if (cards) GUILayout.BeginVertical(_cardStyle!);
+            GUILayout.Label(section.Title, _sectionStyle!);
+            GUILayout.Space(6);
+            GUILayout.Label(section.Body, _helpBodyStyle);
+            if (cards) GUILayout.EndVertical();
+            GUILayout.Space(CardSpacing);
+        }
     }
 }

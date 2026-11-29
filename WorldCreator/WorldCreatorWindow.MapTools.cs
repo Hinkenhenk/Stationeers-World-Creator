@@ -95,7 +95,7 @@ public sealed partial class WorldCreatorWindow
     }
 
     /// <summary>Keeps brush settings visible so a brush can be prepared before choosing Paint.</summary>
-    private void DrawMapBrushSettings()
+    private void DrawMapBrushSettings(bool guided = false)
     {
         GUILayout.BeginHorizontal();
         GUILayout.Label("Brush", _mutedStyle!, GUILayout.Width(50));
@@ -106,6 +106,7 @@ public sealed partial class WorldCreatorWindow
             _brushRadius = GUILayout.HorizontalSlider(_brushRadius, 1, 24, GUILayout.Width(180));
             GUILayout.Label(Mathf.RoundToInt(_brushRadius) + " px", _mutedStyle!, GUILayout.Width(60));
         }
+        if (guided) { GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); }
         if (_paintLayerId != null && _createdMapLayers.Contains(_paintLayerId))
             _eraseMapMode = GUILayout.Toggle(_eraseMapMode, "Erase to base colour");
         GUILayout.EndHorizontal();

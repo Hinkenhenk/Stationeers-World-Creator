@@ -17,6 +17,27 @@ public sealed partial class WorldCreatorWindow
     private bool _orbitSimulationPlaying;
     private bool _orbitDragging;
     private Vector2 _orbitDragPosition;
+
+    private void DrawCompanionFeatures()
+    {
+        if (_project?.CompanionSettings is not { } settings) return;
+        var legacyDefault = (float?)settings.Attribute("Irradiance") > 0;
+        GUILayout.Space(CardSpacing);
+        GUILayout.BeginVertical(_cardStyle!);
+        GUILayout.Label("COMPANION STAR EFFECTS", _sectionStyle!);
+        DrawToggle("TerrainLight", "Terrain light", legacyDefault);
+        DrawToggle("LensFlare", "Lens flare", legacyDefault);
+        DrawToggle("SolarPower", "Solar panel output", legacyDefault);
+        DrawToggle("SolarHeating", "Solar heating", false);
+        GUILayout.EndVertical();
+
+        void DrawToggle(string key, string label, bool fallback)
+        {
+            var enabled = (bool?)settings.Attribute(key) ?? fallback;
+            var value = GUILayout.Toggle(enabled, label);
+            if (value != enabled) _project.SetCompanionFeature(key, value);
+        }
+    }
     /// <summary>Reads the orbit period from the draft fields with a one-day fallback for invalid drafts.</summary>
     private double OrbitPeriodDays()
     {
@@ -27,13 +48,7 @@ public sealed partial class WorldCreatorWindow
     /// <summary>Arranges the orbital preview beside its editable orbital and landing settings.</summary>
     private void DrawOrbitPreview()
     {
-        _orbitFrameRotation = _project!.GetRotationSettings();
-        try
-        {
-            var axis = _orbitFrameRotation.NormalizedAxis;
-            _orbitFrameAxisOrientation = Quaternion.FromToRotation(Vector3.up, new Vector3((float)axis.X, (float)axis.Y, (float)axis.Z));
-        }
-        catch (InvalidOperationException) { _orbitFrameAxisOrientation = Quaternion.identity; }
+        PrepareOrbitFrame();
         var distance = _project!.OrbitFields.FirstOrDefault(f => f.Label.EndsWith(" / SemiMajorAxisAu") || f.Label.EndsWith(" / SemiMajorAxisKm"));
         var eccentricity = _project!.OrbitFields.FirstOrDefault(f => f.Label.EndsWith(" / Eccentricity"));
         var validOrbit = OrbitPreviewFraming.TryReadOrbit(distance?.Value, eccentricity?.Value, out var a, out var e);
@@ -95,6 +110,42 @@ public sealed partial class WorldCreatorWindow
         GUILayout.EndVertical();
         if (sideBySide)
             GUILayout.EndHorizontal();
+    }
+
+    private void PrepareOrbitFrame()
+    {
+        _orbitFrameRotation = _project!.GetRotationSettings();
+        try
+        {
+            var axis = _orbitFrameRotation.NormalizedAxis;
+            _orbitFrameAxisOrientation = Quaternion.FromToRotation(Vector3.up, new Vector3((float)axis.X, (float)axis.Y, (float)axis.Z));
+        }
+        catch (InvalidOperationException) { _orbitFrameAxisOrientation = Quaternion.identity; }
+    }
+
+    private void DrawGuidedLandingGlobe()
+    {
+        GUILayout.BeginVertical(_cardStyle!);
+        GUILayout.Label("LANDING SITE PREVIEW", _sectionStyle!);
+        var chart = GUILayoutUtility.GetRect(100, Mathf.Clamp(_window.height * .36f, 230f, 460f), GUILayout.ExpandWidth(true));
+        GUI.Box(chart, "");
+        var previousView = _orbitView;
+        _orbitView = 3;
+        GUI.BeginGroup(chart);
+        var hidden = false;
+        try
+        {
+            PrepareOrbitFrame();
+            hidden = DrawLandingSiteSurface(new Rect(0, 0, chart.width, chart.height), WorldAngle("Latitude"), WorldAngle("Longitude"));
+        }
+        finally
+        {
+            GUI.EndGroup();
+            _orbitView = previousView;
+        }
+        HandleOrbitPreviewDrag(chart, landing: true);
+        GUILayout.Label(hidden ? "Drag the globe to find the landing marker." : "Drag to rotate the globe.", _mutedStyle!);
+        GUILayout.EndVertical();
     }
 
     /// <summary>Groups orbital elements, landing coordinates and body-rotation controls.</summary>
@@ -257,11 +308,11 @@ public sealed partial class WorldCreatorWindow
     }
 
     /// <summary>Applies mouse dragging to the shared globe orientation while retaining control capture.</summary>
-    private void HandleOrbitPreviewDrag(Rect chart)
+    private void HandleOrbitPreviewDrag(Rect chart, bool landing = false)
     {
         var current = Event.current;
         var control = GUIUtility.GetControlID(FocusType.Passive, chart);
-        if (_orbitView >= 2 && current.type == EventType.MouseDown && current.button == 0 && chart.Contains(current.mousePosition))
+        if ((_orbitView >= 2 || landing) && current.type == EventType.MouseDown && current.button == 0 && chart.Contains(current.mousePosition))
         {
             _orbitDragging = true;
             _orbitDragPosition = current.mousePosition;
@@ -394,10 +445,14 @@ public sealed partial class WorldCreatorWindow
             GUILayout.Label("Orbital period: " + days.ToString("0.###", CultureInfo.InvariantCulture) + " simulated days");
         if (unit == "AU" && _project.IsStarPrimary(_project.GetRotationSettings().ParentId))
         {
-            var farSunlight = 1367 / Math.Pow(apoapsis, 2);
-            var nearSunlight = 1367 / Math.Pow(periapsis, 2);
-            if (!double.IsInfinity(farSunlight) && !double.IsInfinity(nearSunlight))
-                GUILayout.Label("Estimated sunlight: " + farSunlight.ToString("0.#", CultureInfo.InvariantCulture) + "–" + nearSunlight.ToString("0.#", CultureInfo.InvariantCulture) + " W/m² (1367 W/m² at 1 AU)");
+            var solar = _project.PrimaryIrradianceDraft;
+            var reference = WorldProject.DefaultPrimaryIrradiance;
+            if (!string.IsNullOrWhiteSpace(solar) && (!double.TryParse(solar, NumberStyles.Float, CultureInfo.InvariantCulture, out reference)
+                || double.IsNaN(reference) || double.IsInfinity(reference) || reference < 0)) return;
+            var farSunlight = reference / Math.Pow(apoapsis, 2);
+            var nearSunlight = reference / Math.Pow(periapsis, 2);
+            if (double.IsFinite(farSunlight) && double.IsFinite(nearSunlight))
+                GUILayout.Label(FormattableString.Invariant($"Estimated sunlight: {farSunlight:0.#}–{nearSunlight:0.#} W/m² ({reference:0.###} W/m² at 1 AU)"));
         }
     }
 

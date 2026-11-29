@@ -126,6 +126,7 @@ public sealed partial class WorldCreatorWindow
     {
         ApplyStarAppearance();
         ApplyNewCelestialBody();
+        ApplyCreatedAssetPreset();
         ApplyOrbitParentDraft();
         if (!_applyRotationPending) return;
         _applyRotationPending = false;

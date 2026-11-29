@@ -9,6 +9,8 @@ namespace WorldCreator;
 
 internal sealed partial class WorldProject
 {
+    private const string DefaultCelestialSurface = "Textures/mercury_diffuse.png";
+
     private CelestialBodyCatalog? _celestialCatalog;
     private readonly Dictionary<string, byte[]> _celestialSurfaceData = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, XElement> _extraCelestialDefinitions = new Dictionary<string, XElement>(StringComparer.Ordinal);
@@ -57,6 +59,14 @@ internal sealed partial class WorldProject
     /// <summary>Lists orbital templates separately from primary star/light references.</summary>
     internal string[] CelestialTemplateIds() => CelestialCatalog.Entries.Values.Where(entry => entry.Definition != null)
         .Select(entry => entry.Id).OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToArray();
+
+    /// <summary>Finds the image a new orbiting body will inherit from the selected template.</summary>
+    internal string GetCelestialTemplateTexturePath(string id)
+    {
+        CelestialCatalog.Entries.TryGetValue(id, out var template);
+        var path = (string?)template?.Reference?.Element("Texture")?.Attribute("Path") ?? DefaultCelestialSurface;
+        return Path.IsPathFullyQualified(path) ? path : Path.Combine(_assets, path.TrimStart('/', '\\'));
+    }
 
     /// <summary>Retains all loaded private templates when a previously exported world is edited again.</summary>
     private void InitializeExtraCelestialDefinitions()
@@ -110,8 +120,8 @@ internal sealed partial class WorldProject
         var primary = _world.Element("PrimaryBody");
         if (primary == null) { primary = new XElement("PrimaryBody"); _world.Add(primary); }
         SetCelestialAttribute(primary, "Id", id);
-        var solar = (string?)source.Attribute("SolarConstant");
-        if (solar != null) SetCelestialAttribute(primary, "SolarConstant", solar);
+        var solar = (string?)source.Attribute("SolarConstant") ?? DefaultPrimaryIrradiance.ToString(CultureInfo.InvariantCulture);
+        SetCelestialAttribute(primary, "SolarConstant", solar);
         primary.Element("Name")?.Remove();
         primary.Add(new XElement("Name", new XAttribute("Value", id)));
         ApplyCentralCelestialAppearance(id, old);
@@ -124,16 +134,41 @@ internal sealed partial class WorldProject
     {
         if (!CelestialCatalog.Entries.TryGetValue(id, out var entry)) return;
         if (!string.IsNullOrWhiteSpace(entry.SunPrefab))
-        {
-            _world.SetElementValue("SunPrefabName", entry.SunPrefab);
-            foreach (var field in WorldFields.Where(field => field.Label.EndsWith(" / Sun prefab ID", StringComparison.Ordinal))) field.Value = entry.SunPrefab!;
-        }
+            SetSunPrefab(entry.SunPrefab!);
         var skybox = _world.Element("Skybox");
+        if (CelestialCatalog.Entries.TryGetValue(old, out var oldEntry))
+            old = (string?)oldEntry.PrimaryPrefab?.Element("Name") ?? old;
         skybox?.Elements("PlanetPrefab").Where(prefab => (string?)prefab.Element("Name") == old).Remove();
         if (entry.PrimaryPrefab == null) return;
         if (skybox == null) { skybox = new XElement("Skybox"); _world.Add(skybox); }
+        skybox.Elements("PlanetPrefab").Where(prefab => (string?)prefab.Element("Name") == (string?)entry.PrimaryPrefab.Element("Name")).Remove();
         skybox.Add(new XElement(entry.PrimaryPrefab));
     }
+
+    internal string CurrentSunPrefab => OverviewField(SunPrefabFieldName)?.Value
+        ?? (string?)_world.Element("SunPrefabName") ?? "";
+
+    /// <summary>Updates the selected native light prefab and its Overview field together.</summary>
+    internal void SetSunPrefab(string name, string? bodyId = null)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return;
+        if (CelestialCatalog.Entries.TryGetValue(bodyId ?? StarPrimaryId, out var entry)) entry.SunPrefab = name;
+        if (bodyId != null && bodyId != StarPrimaryId) { _structureChanged = true; return; }
+        if (CurrentSunPrefab == name && (string?)_world.Element("SunPrefabName") == name) return;
+        _world.SetElementValue("SunPrefabName", name);
+        var field = OverviewField(SunPrefabFieldName);
+        if (field != null) field.Value = name;
+        _structureChanged = true;
+    }
+
+    /// <summary>Lists the active body and the other suns created in the open draft.</summary>
+    internal string[] EditableSunIds() => new[] { StarPrimaryId }.Concat(CelestialCatalog.Entries.Values
+        .Where(entry => entry.Primary != null && !entry.BlackHole && entry.Source == "This project" && entry.Id != StarPrimaryId)
+        .Select(entry => entry.Id)).ToArray();
+
+    /// <summary>Gets the native light linked to the editable body.</summary>
+    internal string SunPrefabForBody(string id) => id == StarPrimaryId ? CurrentSunPrefab :
+        CelestialCatalog.Entries.TryGetValue(id, out var entry) ? entry.SunPrefab ?? "" : "";
 
     /// <summary>Updates an XML value and existing Overview or Advanced controls that point at it.</summary>
     private void SetCelestialAttribute(XElement element, string name, string value)
@@ -141,17 +176,24 @@ internal sealed partial class WorldProject
         element.SetAttributeValue(name, value);
         var attribute = element.Attribute(name);
         foreach (var field in AdvancedFields.Concat(WorldFields).Where(field => field.Target == attribute)) field.Value = value;
-        if (name == "Id" && element.Name == "PrimaryBody")
-            foreach (var field in WorldFields.Where(field => field.Label.EndsWith(" / Primary body ID", StringComparison.Ordinal))) field.Value = value;
-        if (name == "SolarConstant")
-            foreach (var field in WorldFields.Where(field => field.Label.EndsWith(" / Primary star irradiance (W/m²)", StringComparison.Ordinal))) field.Value = value;
+        if (element.Name != "PrimaryBody") return;
+        var overview = name switch
+        {
+            "Id" => OverviewField(PrimaryBodyFieldName),
+            "SolarConstant" => OverviewField(PrimaryIrradianceFieldName),
+            _ => null
+        };
+        if (overview != null) overview.Value = value;
     }
 
     /// <summary>Creates a named planet or moon using an installed appearance and a validated, explicitly authored orbit.</summary>
-    internal string CreateCelestialBody(string name, string templateId, string parentId, double distance, bool kilometres, double period, double eccentricity, double inclination, double radius, string rgb, string? surfaceTexture = null)
+    internal string CreateCelestialBody(string name, string templateId, string parentId, double distance, bool kilometres, double period, double eccentricity, double inclination, double radius, string rgb, string? surfaceTexture = null,
+        CelestialBodyCatalog.Entry? presetTemplate = null)
     {
         var id = NewCelestialId(name);
-        if (!CelestialCatalog.Entries.TryGetValue(templateId, out var template) || template.Definition == null) throw new InvalidOperationException("Choose an available orbital template.");
+        var template = presetTemplate;
+        if (template == null) CelestialCatalog.Entries.TryGetValue(templateId, out template);
+        if (template?.Definition == null) throw new InvalidOperationException("Choose an available orbital template.");
         if (!AvailableCelestialIds().Contains(parentId) || OrbitParentCreatesCycle(parentId, id)) throw new InvalidOperationException("Choose an available parent without a circular orbit.");
         if (!FiniteRotation(distance) || distance <= 0 || !FiniteRotation(distance * (1 + eccentricity)) || !kilometres && !FiniteRotation(distance * 149597870.7) || kilometres && distance / 149597870.7 == 0 || !FiniteRotation(period) || period <= 0 || !FiniteRotation(360 / period) || 360 / period == 0
             || !FiniteRotation(eccentricity) || eccentricity < 0 || (float)eccentricity >= 1 || !FiniteRotation(inclination) || Math.Abs(inclination) > 180
@@ -161,9 +203,7 @@ internal sealed partial class WorldProject
         if (!string.IsNullOrWhiteSpace(surfaceTexture))
         {
             surfaceTexture = Path.GetFullPath(surfaceTexture!.Trim());
-            ReadTerrainPngSize(surfaceTexture);
-            if (new FileInfo(surfaceTexture).Length > 268435456) throw new InvalidOperationException("Surface textures must be 256 MB or smaller.");
-            surfaceData = File.ReadAllBytes(surfaceTexture);
+            surfaceData = ReadOrbitingBodyTexture(surfaceTexture);
         }
         ValidateCelestialImport(parentId);
         var definition = new XElement(template.Definition);
@@ -178,7 +218,7 @@ internal sealed partial class WorldProject
         if (color == null) { color = new XElement("Color"); definition.Add(color); }
         WriteCelestialColour(color, rgb);
         var reference = template.Reference != null && template.Reference.Element("Texture") != null
-            ? new XElement(template.Reference) : new XElement("RockyBody", new XElement("Texture", new XAttribute("Path", "Textures/mercury_diffuse.png"), new XAttribute("Format", "DXT1")));
+            ? new XElement(template.Reference) : new XElement("RockyBody", new XElement("Texture", new XAttribute("Path", DefaultCelestialSurface), new XAttribute("Format", "DXT1")));
         reference.SetAttributeValue("Id", id);
         reference.SetAttributeValue("Parent", parentId);
         reference.SetAttributeValue("RadiusKm", radius.ToString("R", CultureInfo.InvariantCulture));
@@ -199,15 +239,31 @@ internal sealed partial class WorldProject
         return id;
     }
 
+    private static byte[] ReadOrbitingBodyTexture(string path)
+    {
+        if (!string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Choose a PNG image.");
+        using var stream = File.OpenRead(path);
+        var length = stream.Length;
+        if (length > 268435456) throw new InvalidOperationException("Surface textures must be 256 MB or smaller.");
+        using var reader = new BinaryReader(stream);
+        var bytes = reader.ReadBytes((int)length);
+        if (bytes.Length != length || stream.ReadByte() != -1)
+            throw new IOException("The surface texture changed while being read.");
+        ReadPngSize(bytes);
+        return bytes;
+    }
+
     /// <summary>Creates a central light reference with optional custom visuals for the exported runtime.</summary>
-    internal string CreateCentralCelestial(string name, double irradiance, string? texturePath = null, float diameter = 4, float glow = 1, string rgb = "1,1,1")
+    internal string CreateCentralCelestial(string name, double irradiance, string? texturePath = null, float diameter = 4, float glow = 1,
+        string rgb = "1,1,1", string surfaceRgb = "1,1,1", string? sunPrefab = null)
     {
         var id = NewCelestialId(name);
         if (!FiniteRotation(irradiance) || irradiance < 0 || irradiance > float.MaxValue || irradiance > 0 && (float)irradiance == 0) throw new InvalidOperationException("Irradiance must be a finite nonnegative value supported by the game.");
         if (!CanEditRotation) throw new InvalidOperationException("This world has no editable orbit.");
-        var appearance = string.IsNullOrWhiteSpace(texturePath) ? null : ReadStarAppearance(texturePath!, diameter, glow, rgb);
+        var appearance = ReadStarAppearance(texturePath ?? "", diameter, glow, rgb, surfaceRgb);
         var primary = new XElement("PrimaryBody", new XAttribute("Id", id), new XAttribute("SolarConstant", irradiance.ToString("R", CultureInfo.InvariantCulture)));
-        CelestialCatalog.Entries.Add(id, new CelestialBodyCatalog.Entry(id) { Primary = primary, Source = "This project" });
+        CelestialCatalog.Entries.Add(id, new CelestialBodyCatalog.Entry(id) { Primary = primary, Source = "This project", SunPrefab = sunPrefab });
         SetOrbitParent(id);
         if (appearance != null) _customStars.Add(id, appearance);
         return id;
@@ -242,7 +298,7 @@ internal sealed partial class WorldProject
     }
 
     /// <summary>Exports imported and created templates with private IDs and rewrites all associated parent links.</summary>
-    private void AddExportCelestialDefinitions(XElement data, string worldId)
+    private Dictionary<string, string> AddExportCelestialDefinitions(XElement data, string worldId)
     {
         var definitions = data.Element("CelestialBodies");
         if (definitions == null && _extraCelestialDefinitions.Count > 0) { definitions = new XElement("CelestialBodies"); data.Add(definitions); }
@@ -261,5 +317,6 @@ internal sealed partial class WorldProject
         var attributes = world.Element("CelestialBodies")?.Elements().Attributes().Where(attribute => attribute.Name == "Id" || attribute.Name == "Parent") ?? Enumerable.Empty<XAttribute>();
         foreach (var attribute in attributes.Concat(world.Elements("PlayableBody").Attributes("Parent")))
             if (ids.TryGetValue(attribute.Value, out var replacement)) attribute.Value = replacement;
+        return ids;
     }
 }

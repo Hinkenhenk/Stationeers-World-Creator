@@ -101,6 +101,7 @@ public sealed partial class WorldCreatorWindow
         _equipmentQuantity = "1";
         _equipmentLanderPicker = false;
         _equipmentItemSearch = false;
+        _equipmentOptionsItem = null;
         _equipmentNameDraft = EquipmentDisplayName(container);
         _equipmentQuantityDrafts.Clear();
         foreach (var node in _equipmentViewByElement.Values.Where(node => node.Element == container))

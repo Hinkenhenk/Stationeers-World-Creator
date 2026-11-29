@@ -48,14 +48,16 @@ internal sealed partial class WorldProject
     /// <summary>Uses a native banner when a source world's optional menu preview is missing, without discarding required assets.</summary>
     private void RepairMissingPreview(XElement world)
     {
-        var preview = world.Element("PreviewButton")?.Attribute("Path");
-        if (preview == null || string.IsNullOrWhiteSpace(preview.Value)) return;
-        var path = preview.Value.Replace('\\', '/');
-        if (File.Exists(ResolveImportedAsset(path)) || File.Exists(Path.Combine(_assets, path))) return;
+        var preview = world.Element("PreviewButton");
+        var path = ((string?)preview?.Attribute("Path") ?? "").Replace('\\', '/');
+        if (path.Length > 0 && (File.Exists(ResolveImportedAsset(path)) || File.Exists(Path.Combine(_assets, path)))) return;
         const string fallback = "Interface/preview_leo.png";
         if (!File.Exists(Path.Combine(_assets, fallback))) return;
-        ExportWarnings.Add("Advanced → Preview Button → Path: the source preview '" + path + "' is missing. This export uses the installed game's default orbit preview instead.");
-        preview.Value = fallback;
+        if (path.Length > 0)
+            ExportWarnings.Add("Advanced → Preview Button → Path: the source preview '" + path + "' is missing. This export uses the installed game's default orbit preview instead.");
+        if (preview == null) { preview = new XElement("PreviewButton"); world.Add(preview); }
+        preview.SetAttributeValue("Path", fallback);
+        if (preview.Attribute("Format") == null) preview.SetAttributeValue("Format", "RGB24");
     }
 
     /// <summary>Finds the original editor path for an asset reference in the export copy.</summary>

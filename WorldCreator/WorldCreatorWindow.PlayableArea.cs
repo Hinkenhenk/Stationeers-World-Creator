@@ -13,23 +13,33 @@ public sealed partial class WorldCreatorWindow
     private PlayableAreaShape.Point _boundaryDragPrevious;
 
     /// <summary>Edits the active shape without changing the world until Apply is pressed.</summary>
-    private void DrawPlayableAreaControls()
+    private void DrawPlayableAreaControls(bool guided = false)
     {
         _paintMode = false;
         GUILayout.BeginHorizontal();
         GUILayout.Label("Shape", _mutedStyle!, GUILayout.Width(50));
-        _playableAreaShape.Kind = (PlayableAreaShape.ShapeKind)NativeDropdown("playable-shape", (int)_playableAreaShape.Kind,
+        var shape = (PlayableAreaShape.ShapeKind)NativeDropdown("playable-shape", (int)_playableAreaShape.Kind,
             new[] { "Polygon", "Square", "Circle" }, _buttonStyle!, GUILayout.Width(180), GUILayout.Height(32));
+        if (shape != _playableAreaShape.Kind) MarkGuidedMaskUnsaved();
+        _playableAreaShape.Kind = shape;
         GUILayout.Space(10);
         if (NativeButton("Centre area", _buttonStyle!, GUILayout.Width(150), GUILayout.Height(32)))
+        {
             _playableAreaShape.MoveBy(.5 - _playableAreaShape.Centre.X, .5 - _playableAreaShape.Centre.Y);
+            MarkGuidedMaskUnsaved();
+        }
+        if (guided) { GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); }
         GUILayout.Space(10);
         if (_playableAreaShape.Kind == PlayableAreaShape.ShapeKind.Polygon)
             DrawPolygonCornerControls();
-        GUILayout.Space(10);
-        if (NativeButton("Apply area", _buttonStyle!, GUILayout.Width(140), GUILayout.Height(32)))
-            ApplyPlayableArea();
+        if (!guided)
+        {
+            GUILayout.Space(10);
+            if (NativeButton("Apply area", _buttonStyle!, GUILayout.Width(146), GUILayout.Height(32)))
+                ApplyPlayableArea();
+        }
         GUILayout.EndHorizontal();
+        if (guided) return;
         GUILayout.Label(_playableAreaShape.Kind == PlayableAreaShape.ShapeKind.Polygon
             ? "Drag corners to reshape; click an edge to add a corner. Drag inside to move. Apply area commits the boundary."
             : "Drag inside to move; drag the edge to resize. Apply area commits the boundary.", _mutedStyle!);
@@ -47,12 +57,18 @@ public sealed partial class WorldCreatorWindow
             var a = points[edge];
             var b = points[(edge + 1) % points.Count];
             if (_playableAreaShape.TryAddCorner(edge, new PlayableAreaShape.Point((a.X + b.X) / 2, (a.Y + b.Y) / 2)))
+            {
                 _selectedBoundaryCorner = edge + 1;
+                MarkGuidedMaskUnsaved();
+            }
         }
         GUILayout.Space(10);
         GUI.enabled = enabled && points.Count > 3 && _selectedBoundaryCorner >= 0;
         if (NativeButton("Remove corner", _buttonStyle!, GUILayout.Width(150), GUILayout.Height(32)) && _playableAreaShape.TryRemoveCorner(_selectedBoundaryCorner))
+        {
             _selectedBoundaryCorner = -1;
+            MarkGuidedMaskUnsaved();
+        }
         GUI.enabled = enabled;
         GUILayout.Label(points.Count + " / " + PlayableAreaShape.MaximumCorners + " corners", _mutedStyle!, GUILayout.Width(140));
     }
@@ -119,6 +135,7 @@ public sealed partial class WorldCreatorWindow
         else if (current.type == EventType.MouseDrag && GUIUtility.hotControl == control)
         {
             DragPlayableArea(mouse);
+            MarkGuidedMaskUnsaved();
             _boundaryDragPrevious = mouse;
             current.Use();
         }
@@ -151,7 +168,11 @@ public sealed partial class WorldCreatorWindow
         if (_playableAreaShape.Kind == PlayableAreaShape.ShapeKind.Polygon && _playableAreaShape.DistanceToBoundary(mouse) <= tolerance)
         {
             var edge = _playableAreaShape.NearestEdge(mouse);
-            if (_playableAreaShape.TryAddCorner(edge, mouse)) return _selectedBoundaryCorner = edge + 1;
+            if (_playableAreaShape.TryAddCorner(edge, mouse))
+            {
+                MarkGuidedMaskUnsaved();
+                return _selectedBoundaryCorner = edge + 1;
+            }
         }
         return _playableAreaShape.Contains(mouse) ? -1 : int.MinValue;
     }
@@ -177,35 +198,43 @@ public sealed partial class WorldCreatorWindow
     /// <summary>Encodes the active geometry and updates only the editable world draft and its preview cache.</summary>
     private void ApplyPlayableArea()
     {
-        Texture2D? texture = null;
         try
         {
-            texture = new Texture2D(PlayableAreaShape.Resolution, PlayableAreaShape.Resolution, TextureFormat.RGB24, false);
-            texture.filterMode = FilterMode.Point;
-            texture.LoadRawTextureData(_playableAreaShape.CreateRgb());
-            texture.Apply();
-            var oldBoundaries = _project!.MapLayers.Where(layer => _project.IsPlayableAreaLayer(layer.Id)).Select(layer => layer.Id).ToArray();
-            var id = _project.SetPlayableAreaMask(texture.EncodeToPNG());
-            foreach (var previousBoundary in oldBoundaries)
-                _selectedMapLayers.Remove(previousBoundary);
-            if (_mapLayerPreviews.TryGetValue(id, out var previous)) Destroy(previous);
-            _mapLayerPreviews[id] = texture;
-            _mapLayerPixels[id] = texture.GetPixels32();
-            _selectedMapLayers.Add(id);
-            _editedMapLayers.Add(id);
-            _paintLayerId = id;
-            _paintRegionId = null;
+            using var image = new OwnedTexture(PlayableAreaShape.Resolution, PlayableAreaShape.Resolution, TextureFormat.RGB24);
+            image.Texture.LoadRawTextureData(_playableAreaShape.CreateRgb());
+            image.Texture.Apply();
+            SavePlayableArea(image, image.Texture.GetPixels32());
             _status = "Applied the playable area. Create the world mod to export it; source game files are unchanged.";
-            texture = null;
         }
         catch (Exception error)
         {
             _status = "Could not apply playable area: " + error.Message;
             Debug.LogWarning("[World Creator] " + _status);
         }
-        finally
+    }
+
+    private void SavePlayableArea(OwnedTexture image, Color32[] pixels)
+    {
+        var oldBoundaries = _project!.MapLayers.Where(layer => _project.IsPlayableAreaLayer(layer.Id)).Select(layer => layer.Id).ToArray();
+        var guided = _guideStep == 2;
+        var creating = guided && _editPlayableArea;
+        var id = _project.SetPlayableAreaMask(image.Texture.EncodeToPNG(), removeOldMask: guided,
+            replaceCurrent: creating && !_guideCreatedMasks.ContainsKey(GuidedMapMask.Playable));
+        if (creating) _guideCreatedMasks[GuidedMapMask.Playable] = id;
+        foreach (var previousBoundary in oldBoundaries)
         {
-            if (texture != null) Destroy(texture);
+            _selectedMapLayers.Remove(previousBoundary);
+            ForgetRemovedMapLayer(previousBoundary);
+        }
+        var layer = _project.MapLayers.Single(item => item.Id == id);
+        SetGuidedMaskPreview(layer, image, pixels);
+        if (_guideStep != 2 || !_editPlayableArea) _selectedMapLayers.Add(id);
+        _paintLayerId = id;
+        _paintRegionId = null;
+        if (_guideStep == 2)
+        {
+            _guideMaskLayers[GuidedMapMask.Playable] = id;
+            _guideMaskSaved.Add(GuidedMapMask.Playable);
         }
     }
 }

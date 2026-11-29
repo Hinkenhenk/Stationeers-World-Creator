@@ -282,6 +282,15 @@ internal sealed partial class WorldProject
         _structureChanged = true;
     }
 
+    internal void UseInstalledStartProfile(string id)
+    {
+        if (FindStartCondition(id) == null)
+            throw new InvalidOperationException("The installed starting profile could not be found.");
+        if (!_world.Elements("StartCondition").Any(reference => (string?)reference.Attribute("Id") == id))
+            _world.Add(new XElement("StartCondition", new XAttribute("Id", id)));
+        SetDefaultStartCondition(id);
+    }
+
     /// <summary>Updates one editable profile's spawn ID and lifecycle event after validating the event name.</summary>
     internal void SetStartConditionSpawn(string id, int index, string spawnId, string eventName)
     {

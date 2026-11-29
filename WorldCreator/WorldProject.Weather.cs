@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -8,6 +9,46 @@ namespace WorldCreator;
 
 internal sealed partial class WorldProject
 {
+    private static readonly (string Path, string DefaultValue, string Title, string Tooltip)[] WeatherHazeSettings =
+    {
+        ("AtmosphericScattering", "false", "Enable atmospheric haze", "Enables the world's outdoor atmospheric scattering."),
+        ("AtmosphericScatteringData/WorldRayleighDensity", "10", "Distant haze density", "Controls how strongly haze obscures distant terrain. Lower values make distant ridges clearer."),
+        ("AtmosphericScatteringData/WorldMieDensity", "15", "Sun haze density", "Controls scattering around the sun's direction."),
+        ("AtmosphericScatteringData/HeightRayleighDensity", "10", "Low-lying haze density", "Controls the height-dependent haze near the ground.")
+    };
+
+    private readonly List<Field> _weatherHazeDefaults = new List<Field>();
+    private readonly List<(Field Field, string Title)> _weatherHazeFields = new List<(Field Field, string Title)>();
+
+    internal IReadOnlyList<(Field Field, string Title)> WeatherHazeFields => _weatherHazeFields;
+
+    private void BindWeatherHazeFields()
+    {
+        _weatherHazeFields.Clear();
+        foreach (var setting in WeatherHazeSettings)
+        {
+            var label = "World/World/" + setting.Path;
+            var fallback = _weatherHazeDefaults.FirstOrDefault(field => field.Label == label);
+            var existing = AdvancedFields.FirstOrDefault(field => field.Label == label && field.Target != null);
+            if (existing != null)
+            {
+                if (fallback != null && AdvancedFields.Remove(fallback) && fallback.Value != fallback.Original)
+                    existing.Value = fallback.Value;
+                _weatherHazeFields.Add((existing, setting.Title));
+                continue;
+            }
+
+            if (fallback == null)
+            {
+                var isToggle = setting.Path == "AtmosphericScattering";
+                AddWorldField(_weatherHazeDefaults, _world, setting.Path, null, setting.Path, setting.Tooltip,
+                    numeric: !isToggle, boolean: isToggle, group: "World/World", defaultValue: setting.DefaultValue);
+                fallback = _weatherHazeDefaults[_weatherHazeDefaults.Count - 1];
+            }
+            if (!AdvancedFields.Contains(fallback)) AdvancedFields.Add(fallback);
+            _weatherHazeFields.Add((fallback, setting.Title));
+        }
+    }
     /// <summary>Checks whether the world already references the selected weather event.</summary>
     internal bool HasWeather(string id) => _weather.Any(w => (string? )w.Event.Attribute("Id") == id);
     /// <summary>Adds an installed weather event and creates editable fields for its project copy.</summary>

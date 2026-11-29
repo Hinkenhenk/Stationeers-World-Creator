@@ -137,6 +137,7 @@ public sealed partial class WorldCreatorWindow
         var planetScale = planet.localScale;
         var lightPosition = light.position;
         var lightRotation = light.rotation;
+        var lightColour = _orbitSphereLight.color;
         var rendererEnabled = _orbitSphereRenderer!.enabled;
         try
         {
@@ -153,6 +154,7 @@ public sealed partial class WorldCreatorWindow
             planet.SetPositionAndRotation(planetPosition, planetRotation);
             planet.localScale = planetScale;
             light.SetPositionAndRotation(lightPosition, lightRotation);
+            _orbitSphereLight.color = lightColour;
             camera.transform.SetPositionAndRotation(cameraPosition, cameraRotation);
             camera.orthographicSize = cameraSize;
             camera.aspect = cameraAspect;
@@ -175,8 +177,8 @@ public sealed partial class WorldCreatorWindow
         try { _orbitSphereObject.transform.rotation = BodyRotationAtPhase(_orbitPhase); }
         catch (InvalidOperationException) { _orbitSphereObject.transform.rotation = Quaternion.identity; }
         _orbitSphereMaterial!.mainTexture = _orbitPlanetSurfaceTexture;
-        _orbitSystemPrimaryMaterial!.shader = (_orbitPrimaryIsStar || _orbitPrimaryIsBlackHole ? Shader.Find("Unlit/Texture") : _orbitSphereMaterial.shader) ?? _orbitSphereMaterial.shader;
-        _orbitSystemPrimaryMaterial.mainTexture = _orbitPrimarySurfaceTexture;
+        ConfigureOrbitSphereMaterial(_orbitSystemPrimaryMaterial!, _orbitSphereMaterial.shader, _orbitPrimarySurfaceTexture!,
+            _orbitPrimaryIsStar || _orbitPrimaryIsBlackHole, _orbitStarTint, _orbitStarGlow);
         var camera = _orbitSphereCamera!;
         camera.aspect = chart.width / chart.height;
         camera.orthographicSize = (float)OrbitPreviewFraming.HalfHeight(e, camera.aspect, _orbitZoom);
@@ -193,6 +195,7 @@ public sealed partial class WorldCreatorWindow
         }
         foreach (var line in _orbitSystemLines) line.startWidth = line.endWidth = pixelSize * 1.5f;
         _orbitSphereLight!.transform.SetPositionAndRotation(Vector3.zero, Quaternion.LookRotation(_orbitSphereObject.transform.position));
+        _orbitSphereLight.color = _orbitDaylight;
     }
 
     /// <summary>Converts the native orbit plane to Unity XYZ once for both the path and the moving sphere.</summary>

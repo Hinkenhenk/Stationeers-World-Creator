@@ -24,12 +24,13 @@ public sealed partial class WorldCreatorWindow
         if (_mapLayerPreviews.ContainsKey(layer.Id))
             return;
         var path = Path.Combine(Application.dataPath, "StreamingAssets", layer.TexturePath.Replace('/', Path.DirectorySeparatorChar));
-        if (!File.Exists(path))
+        var stored = _project!.GetMapLayerTexture(layer.Id);
+        if (stored == null && !File.Exists(path))
             return;
         var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
         try
         {
-            var imageBytes = File.ReadAllBytes(path);
+            var imageBytes = stored ?? File.ReadAllBytes(path);
             if (!texture.LoadImage(imageBytes))
             {
                 Destroy(texture);
@@ -92,7 +93,8 @@ public sealed partial class WorldCreatorWindow
     private void DrawMapPaint(Rect mapRect)
     {
         var input = Event.current;
-        if (input.type == EventType.KeyDown && input.control && !input.shift && input.keyCode == KeyCode.Z && GUIUtility.keyboardControl == 0 && _mapUndo.Count > 0)
+        if (input.type == EventType.KeyDown && input.control && !input.shift && input.keyCode == KeyCode.Z && GUIUtility.keyboardControl == 0 && _mapUndo.Count > 0 &&
+            (_guideStep != 2 || _mapUndo.Peek().LayerId == _paintLayerId && _paintMode))
         {
             UndoMapStroke();
             input.Use();
@@ -135,6 +137,7 @@ public sealed partial class WorldCreatorWindow
     /// <summary>Paints the selected region color inside the brush while retaining undo information.</summary>
     private void PaintMapAt(WorldProject.MapLayer layer, WorldProject.MapLayer.Region region, Rect mapRect, Vector2 mouse)
     {
+        MarkGuidedMaskUnsaved();
         if (_pixelMapBrush)
         {
             PaintMapPixelLine(layer, region, mapRect, mouse);
@@ -206,6 +209,7 @@ public sealed partial class WorldCreatorWindow
         }
         CachePoiPositions(layer, texture);
         _mapUndo.Pop();
+        MarkGuidedMaskUnsaved();
         _status = "Restored the map mask before the last change.";
     }
 

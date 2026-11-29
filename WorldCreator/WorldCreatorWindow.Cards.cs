@@ -7,7 +7,7 @@ namespace WorldCreator;
 public sealed partial class WorldCreatorWindow
 {
     /// <summary>Returns the shared page width after navigation, padding and the vertical scrollbar.</summary>
-    private float PageContentWidth => Mathf.Max(1f,
+    private float PageContentWidth => _guidedContentWidth ?? Mathf.Max(1f,
         _window.width - _windowStyle!.padding.horizontal - SidebarWidth - CardSpacing - 20f - 30f
         - ScrollContentRightPadding - GUI.skin.verticalScrollbar.fixedWidth);
 

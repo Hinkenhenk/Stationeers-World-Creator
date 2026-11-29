@@ -9,6 +9,25 @@ namespace WorldCreator;
 public sealed partial class WorldCreatorWindow
 {
     private string[]? _sunPrefabNames;
+    private (WorldProject Project, string WorldId, string Value, bool Edited)? _workshopIdDraft;
+
+    private void DrawWorkshopItemCard()
+    {
+        var project = _project!;
+        if (_workshopIdDraft is not { } draft || draft.Project != project || draft.WorldId != _id)
+        {
+            var mods = ModSearchPaths.LocalMods(Assets.Scripts.Serialization.Settings.CurrentData?.SavePath);
+            draft = (project, _id, project.ReadLocalWorkshopHandle(mods, _id), false);
+        }
+        GUILayout.BeginVertical(_cardStyle!, GUILayout.ExpandWidth(true));
+        GUILayout.Label("STEAM WORKSHOP", _sectionStyle!);
+        GUILayout.Label("Workshop item ID (optional)", _mutedStyle!);
+        var value = GUILayout.TextField(draft.Value, 20, _inputStyle!, GUILayout.Width(255), GUILayout.Height(30));
+        _workshopIdDraft = (project, _id, value, draft.Edited || value != draft.Value);
+        GUILayout.Space(6);
+        GUILayout.Label("Enter the ID of your existing listing. Upload the updated mod through Steam to update that listing.", _mutedStyle!);
+        GUILayout.EndVertical();
+    }
 
     /// <summary>Offers original-world presets and requests confirmation before replacing project settings.</summary>
     private void DrawOriginalWorldCard()
@@ -103,10 +122,10 @@ public sealed partial class WorldCreatorWindow
     }
 
     /// <summary>Draws the boolean or text control appropriate to one world setting.</summary>
-    private void DrawWorldField(WorldProject.Field field, string labelPrefix)
+    private void DrawWorldField(WorldProject.Field field, string labelPrefix, string? displayName = null)
     {
         GUILayout.BeginVertical(GUILayout.MinWidth(0), GUILayout.MaxWidth(340), GUILayout.ExpandWidth(true));
-        var title = field.Label.StartsWith(labelPrefix, StringComparison.Ordinal) ? field.Label.Substring(labelPrefix.Length) : ReadableFieldLabel(field.Label, false);
+        var title = displayName ?? (field.Label.StartsWith(labelPrefix, StringComparison.Ordinal) ? field.Label.Substring(labelPrefix.Length) : ReadableFieldLabel(field.Label, false));
         HelpLabel(new GUIContent(title + "  ⓘ", field.Tooltip), _mutedStyle!);
         GUILayout.Space(5);
         if (title == "Sun prefab ID")
@@ -131,13 +150,7 @@ public sealed partial class WorldCreatorWindow
     /// <summary>Lists installed sun resources with the root light component required by the world loader.</summary>
     private void DrawSunPrefabDropdown(WorldProject.Field field)
     {
-        _sunPrefabNames ??= Resources.LoadAll<GameObject>("WorldEnvironment/Suns")
-            .Where(prefab => prefab.GetComponent<Light>() != null)
-            .Select(prefab => prefab.name)
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        var names = _sunPrefabNames;
+        var names = InstalledSunPrefabs();
         var selected = Array.IndexOf(names, field.Value);
         if (selected < 0)
         {
@@ -149,6 +162,14 @@ public sealed partial class WorldCreatorWindow
         if (choice >= 0)
             field.Value = names[choice];
     }
+
+    /// <summary>Finds installed sun prefabs with the root light required by Stationeers.</summary>
+    private string[] InstalledSunPrefabs() => _sunPrefabNames ??= Resources.LoadAll<GameObject>("WorldEnvironment/Suns")
+        .Where(prefab => prefab.GetComponent<Light>() != null)
+        .Select(prefab => prefab.name)
+        .Distinct(StringComparer.Ordinal)
+        .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+        .ToArray();
 
     /// <summary>Shows the current project's orbit, atmosphere, start-profile and asset counts.</summary>
     private void DrawOverviewSummary()

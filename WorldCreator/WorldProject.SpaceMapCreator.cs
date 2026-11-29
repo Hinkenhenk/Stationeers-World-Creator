@@ -23,6 +23,29 @@ internal sealed partial class WorldProject
     /// <summary>Exposes a copy of the current authored map for editing.</summary>
     internal XElement? ReadAuthoredSpaceMap() => _authoredSpaceMap == null ? null : new XElement(_authoredSpaceMap);
 
+    internal void UseSpaceMapPreset(CreatedAssetPreset preset)
+    {
+        var map = preset.Settings;
+        var entry = map.Element("Entry");
+        if (preset.Kind != CreatedAssetKind.SpaceMap || map.Name != "SpaceMap" || entry == null)
+            throw new InvalidOperationException("The preset is missing its space map.");
+
+        var nodes = new[] { entry }.Concat(map.Elements("Node")).ToArray();
+        var links = nodes.SelectMany((node, index) => node.Elements("Connection").Select(link => (link, index)))
+            .ToDictionary(route => (string?)route.link.Attribute("Id") ?? "", StringComparer.Ordinal);
+        var destinations = nodes.Skip(1).Select(node =>
+        {
+            var id = (string?)node.Attribute("Id") ?? "";
+            var display = node.Element("MapDisplay");
+            if (!links.TryGetValue(id, out var route) || display == null)
+                throw new InvalidOperationException("The preset has a map destination with a missing route or position.");
+            return ((string?)node.Element("Name")?.Attribute("Value") ?? "", (float?)display.Attribute("X") ?? float.NaN,
+                (float?)display.Attribute("Y") ?? float.NaN, route.index, (int?)route.link.Attribute("Difficulty") ?? -1);
+        }).ToArray();
+        SaveAuthoredSpaceMap((string?)entry.Element("Name")?.Attribute("Value") ?? "",
+            (float?)map.Attribute("OrbitDistance") ?? float.NaN, destinations);
+    }
+
     /// <summary>Saves a validated destination tree and selects it for this world.</summary>
     internal void SaveAuthoredSpaceMap(string entry, float orbitDistance,
         IReadOnlyList<(string Name, float X, float Y, int Parent, int Difficulty)> destinations)

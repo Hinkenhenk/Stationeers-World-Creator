@@ -22,14 +22,15 @@ WorldCreator/
 
 ## Using the editor
 
-Choose **Create a New World** for a blank project, or **Load a World** to edit an installed world definition. Vanilla presets are available on Overview.
+Choose **Create a New World** for a blank project, or **Load a World** to edit an installed world definition. Use Guided Setup to work through terrain, masks, the landing site and starting conditions one step at a time.
 
 - **Environment:** gas composition, temperature curves and climate calculations.
 - **Weather:** installed events, custom effects and a reusable weather library.
 - **Orbit & seasons:** orbital settings, rotation period or speed, rotation axes, tidal locking, landing coordinates and a rotating preview.
-- **Starting conditions:** a collapsible equipment tree with clickable paths, separate player kits, landers and named supply crates. Add compatible items or complete supply kits, adjust stacks, and set tank gases, liquids and temperatures.
+- **Starting conditions:** add compatible items, landers or supply kits and edit their slots, stacks and tank contents. **More options** exposes colour, battery charge, consumable fill and reagents for compatible items.
 - **Map Studio and Terrain:** region masks, map painting and access to the game's terrain tools.
 - **Resources, Asset libraries and Advanced:** ore settings, project files and the underlying XML fields.
+- **World files:** browse the saved mod and edit its XML. World Creator validates the edited file and reloads the project when the edit is valid.
 
 Each page has a **Help** button. When finished, choose **Create world mod**. Load a local World Creator export to revise it with **Update world mod**; its previous version is backed up outside the mods folder. Restart Stationeers, enable the generated world mod in LaunchPad, then select it when starting a new world.
 
@@ -45,7 +46,7 @@ Report problems in [Issues](https://github.com/Hinkenhenk/Stationeers-World-Crea
 
 Create planets, moons, primary stars, and rocket travel maps. Import an original PNG in **Asset Libraries**, then select it under **Primary Star Appearance** and apply the settings. You can adjust the star's visual diameter, glow and light colour. A native sun prefab supplies the game's lighting and orbital behaviour.
 
-**Playing an exported world with a custom star:** install and enable the world mod and the separate [World Creator Runtime](https://github.com/Hinkenhenk/Stationeers-World-Creator-Runtime) in LaunchPad. The world package includes its texture and declares the dependency. Worlds that use stock sun visuals work without the runtime. To revert an existing custom-star export, choose **Use stock sun**, apply the appearance and update the world mod.
+**Playing a world with runtime features:** install and enable the world mod and the separate [World Creator Runtime Library](https://github.com/Hinkenhenk/Stationeers-World-Creator-Runtime) in LaunchPad. Exports declare the dependency when they use runtime features such as custom star or skybox visuals. To revert a custom star, choose **Use stock sun**, apply the appearance and update the world mod.
 
 For a rocket map, add destinations and choose each route's parent, coordinates and difficulty. Apply it to the world. You can switch back to an installed map in **Map Studio**. Custom rocket maps use Stationeers' native map format.
 

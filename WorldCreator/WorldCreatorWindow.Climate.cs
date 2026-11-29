@@ -215,8 +215,8 @@ public sealed partial class WorldCreatorWindow
 
         _pressureOrbitEccentricity = ReadPressureOrbitValue("Eccentricity");
         _pressureOrbitPeriod = ReadPressureOrbitValue("Period");
-        var solarField = _project!.WorldFields.FirstOrDefault(field => field.Label.EndsWith("/Primary star irradiance (W/m²)", StringComparison.Ordinal));
-        _pressureOrbitSolarConstant = string.IsNullOrWhiteSpace(solarField?.Value) ? 1367 : double.Parse(solarField!.Value, CultureInfo.InvariantCulture);
+        var solar = _project.PrimaryIrradianceDraft;
+        _pressureOrbitSolarConstant = string.IsNullOrWhiteSpace(solar) ? WorldProject.DefaultPrimaryIrradiance : double.Parse(solar, CultureInfo.InvariantCulture);
     }
 
     /// <summary>Parses one orbital input while leaving missing or invalid drafts distinguishable as NaN.</summary>

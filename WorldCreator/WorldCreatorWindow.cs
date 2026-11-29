@@ -31,7 +31,8 @@ public sealed partial class WorldCreatorWindow : MonoBehaviour
     };
     private static readonly string[] Pages = EditorHelp.Titles;
     // Keep display order separate from the page IDs used by Help and export errors.
-    private static readonly int[] NavigationOrder = { 0, 8, 1, 2, 3, 4, 5, 7, 10, 9, 6 };
+    private const int WorldFilesPage = 11;
+    private static readonly int[] NavigationOrder = { 0, 8, 1, 2, 3, 4, 5, 7, 10, 9, 6, WorldFilesPage };
     private static readonly string[] AssetCategories =
     {
         "Surface",
@@ -166,6 +167,9 @@ public sealed partial class WorldCreatorWindow : MonoBehaviour
             }
 
             ApplyHelpNavigation();
+            if (_screen != 3 || _page != 10) ReleaseCelestialDraftPreview();
+            if (_screen != 3 || _fileBrowserProject != _project) ReleaseWorldFiles();
+            if (_screen != 3 || _fileEditProject != _project) ClearXmlEdit();
             ApplyRotationDraft();
             ApplyEquipmentChange();
             if (_pendingGasRemoval != null)
@@ -226,8 +230,12 @@ public sealed partial class WorldCreatorWindow : MonoBehaviour
         }
     }
 
-    /// <summary>Releases the full-sized orbital scene while the editor is hidden.</summary>
-    private void OnDisable() => DestroyOrbitSystemScene();
+    /// <summary>Releases the active page's rendering resources while the editor is hidden.</summary>
+    private void OnDisable()
+    {
+        DestroyOrbitSystemScene();
+        ReleaseCelestialDraftPreview();
+    }
 
     /// <summary>Releases textures, previews and runtime rendering objects owned by the editor.</summary>
     private void OnDestroy()
@@ -293,5 +301,6 @@ public sealed partial class WorldCreatorWindow : MonoBehaviour
     }
 
     /// <summary>Checks project edits, painted masks and identity changes before navigation can discard them.</summary>
-    private bool HasUnsavedChanges() => _project != null && (_project.HasChanges || _editedMapLayers.Count > 0 || _mapRgbDrafts.Count > 0 || _id != "WC_MyWorld" || _name != "My World");
+    private bool HasUnsavedChanges() => _project != null && (_project.HasChanges || _editedMapLayers.Count > 0 ||
+        _mapRgbDrafts.Count > 0 || _deepMiningMixDirty || _id != "WC_MyWorld" || _name != "My World");
 }

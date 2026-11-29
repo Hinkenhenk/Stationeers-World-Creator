@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Globalization;
@@ -16,9 +16,10 @@ public sealed partial class WorldCreatorWindow
     private readonly Dictionary<string, Texture2D> _mapLayerPreviews = new Dictionary<string, Texture2D>();
     private readonly Dictionary<string, Vector2> _poiPositions = new Dictionary<string, Vector2>();
     private readonly HashSet<string> _selectedMapLayers = new HashSet<string>();
-    private Vector2 _mapLayerScroll;
+    private GUIStyle? _mapLayerToggleStyle;
     private int _mapMaskAssetSelection;
-    private readonly Dictionary<string, Vector2> _mapRegionScrolls = new Dictionary<string, Vector2>();
+    private GUIStyle? _mapPoiLabelStyle;
+    private readonly List<Rect> _mapPoiLabelRects = new List<Rect>();
     /// <summary>Releases old map editing state and loads the current world minimap when available.</summary>
     private void LoadMapPreview()
     {
@@ -48,6 +49,7 @@ public sealed partial class WorldCreatorWindow
         _mapPan = Vector2.zero;
         _mapPanning = false;
         _mapRgbDrafts.Clear();
+        CloseDeepMiningMix();
         _pixelMapBrush = true;
         _pipetteMapMode = false;
         _lastPaintedMapPixel = null;
@@ -94,6 +96,18 @@ public sealed partial class WorldCreatorWindow
         GUILayout.Space(CardSpacing);
         GUILayout.BeginHorizontal();
         var size = Math.Max(220, Math.Min(PageContentWidth - 400, (_window.height - 380) * .8f));
+        DrawMapCanvas(size);
+        GUILayout.Space(CardSpacing);
+        DrawMapLayerSelector();
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
+        GUILayout.Space(CardSpacing);
+        DrawMapToolsCard();
+        GUILayout.EndVertical();
+    }
+
+    private void DrawMapCanvas(float size)
+    {
         GUILayout.BeginVertical(_cardStyle!, GUILayout.Width(size + _cardStyle!.padding.horizontal));
         var baseMapImage = _mapReferencePreview ?? _mapPreview;
         if (baseMapImage == null)
@@ -104,49 +118,74 @@ public sealed partial class WorldCreatorWindow
             var width = rect.width - 16;
             var height = width;
             var mapRect = BeginMapViewport(new Rect(rect.center.x - width / 2, rect.center.y - height / 2, width, height));
-            if (baseMapImage != null)
-                GUI.DrawTexture(mapRect, baseMapImage, ScaleMode.ScaleToFit);
-            else
+            try
             {
-                var previousColor = GUI.color;
-                GUI.color = new Color(0.13f, 0.16f, 0.18f, 1f);
-                GUI.DrawTexture(mapRect, Texture2D.whiteTexture);
-                GUI.color = previousColor;
-            }
-
-            foreach (var layer in _project!.MapLayers.Where(layer => _selectedMapLayers.Contains(layer.Id)))
-                if (_mapLayerPreviews.TryGetValue(layer.Id, out var overlay) && overlay != null)
+                if (baseMapImage != null)
+                    GUI.DrawTexture(mapRect, baseMapImage, ScaleMode.ScaleToFit);
+                else
                 {
-                    var previous = GUI.color;
-                    GUI.color = new Color(1, 1, 1, 0.48f);
-                    GUI.DrawTexture(mapRect, overlay, ScaleMode.StretchToFill);
-                    GUI.color = previous;
+                    var previousColor = GUI.color;
+                    GUI.color = new Color(0.13f, 0.16f, 0.18f, 1f);
+                    GUI.DrawTexture(mapRect, Texture2D.whiteTexture);
+                    GUI.color = previousColor;
                 }
 
-            foreach (var poi in _project!.PointsOfInterest)
-            {
-                var poiLayer = _project.MapLayers.FirstOrDefault(layer => layer.Regions.Any(region => region.Id == poi.RegionId));
-                if (poiLayer == null || !_selectedMapLayers.Contains(poiLayer.Id) || !_poiPositions.TryGetValue(poi.RegionId, out var position)) continue;
-                var point = new Vector2(mapRect.x + position.x * mapRect.width, mapRect.y + position.y * mapRect.height);
-                var previous = GUI.color;
-                GUI.color = new Color(1, .78f, .25f);
-                GUI.DrawTexture(new Rect(point.x - 5, point.y - 5, 10, 10), Texture2D.whiteTexture);
-                GUI.color = previous;
-                GUI.Label(new Rect(point.x + 7, point.y - 9, 150, 18), _project.GetPoiText(poi, "Name"), _mutedStyle!);
+                foreach (var layer in _project!.MapLayers.Where(layer => _selectedMapLayers.Contains(layer.Id)))
+                    if (_mapLayerPreviews.TryGetValue(layer.Id, out var overlay) && overlay != null)
+                    {
+                        var previous = GUI.color;
+                        GUI.color = new Color(1, 1, 1, 0.48f);
+                        GUI.DrawTexture(mapRect, overlay, ScaleMode.StretchToFill);
+                        GUI.color = previous;
+                    }
+
+                if (Event.current.type == EventType.Repaint) DrawMapPoiMarkers(mapRect);
+                DrawPlayableArea(mapRect);
+                DrawMapPaint(mapRect);
             }
-            DrawPlayableArea(mapRect);
-            DrawMapPaint(mapRect);
-            GUI.EndGroup();
+            finally
+            {
+                GUI.EndGroup();
+            }
         }
         DrawMapZoomControls();
         GUILayout.EndVertical();
-        GUILayout.Space(CardSpacing);
-        DrawMapLayerSelector();
-        GUILayout.FlexibleSpace();
-        GUILayout.EndHorizontal();
-        GUILayout.Space(CardSpacing);
-        DrawMapToolsCard();
-        GUILayout.EndVertical();
+    }
+
+    private void DrawMapPoiMarkers(Rect mapRect)
+    {
+        _mapPoiLabelRects.Clear();
+        _mapPoiLabelStyle ??= new GUIStyle(_mutedStyle!) { fontSize = _mutedStyle!.fontSize + 3,
+            wordWrap = true, alignment = TextAnchor.MiddleLeft, normal = { textColor = Color.white } };
+        foreach (var poi in _project!.PointsOfInterest)
+        {
+            var layer = _project.MapLayers.FirstOrDefault(item => item.Regions.Any(region => region.Id == poi.RegionId));
+            if (layer == null || !_selectedMapLayers.Contains(layer.Id) || !_poiPositions.TryGetValue(poi.RegionId, out var position)) continue;
+            var point = new Vector2(mapRect.x + position.x * mapRect.width, mapRect.y + position.y * mapRect.height);
+            if (!_mapInputViewport.Contains(point)) continue;
+            var previous = GUI.color;
+            GUI.color = new Color(1, .78f, .25f);
+            GUI.DrawTexture(new Rect(point.x - 5, point.y - 5, 10, 10), Texture2D.whiteTexture);
+            GUI.color = previous;
+            var label = new GUIContent(_project.GetPoiText(poi, "Name"));
+            var width = Mathf.Min(_mapPoiLabelStyle.CalcSize(label).x + 4, _mapInputViewport.width - 8);
+            var height = _mapPoiLabelStyle.CalcHeight(label, width) + 2;
+            var x = point.x + 8 + width <= _mapInputViewport.xMax ? point.x + 8 : point.x - 8 - width;
+            var left = Mathf.Clamp(x, 4, _mapInputViewport.width - width - 4);
+            var maxTop = Mathf.Max(0, _mapInputViewport.height - height);
+            var top = Mathf.Clamp(point.y - height / 2, 0, maxTop);
+            for (var attempt = 0; attempt < 7; attempt++)
+            {
+                var row = (attempt + 1) / 2 * (attempt % 2 == 0 ? 1 : -1);
+                var y = top + row * height;
+                if (y < 0 || y > maxTop) continue;
+                var rect = new Rect(left, y, width, height);
+                if (_mapPoiLabelRects.Any(placed => placed.Overlaps(rect))) continue;
+                _mapPoiLabelRects.Add(rect);
+                GUI.Label(rect, label, _mapPoiLabelStyle);
+                break;
+            }
+        }
     }
 
     /// <summary>Creates and selects a blank geographic mask while preserving cleanup on failure.</summary>
@@ -305,27 +344,14 @@ public sealed partial class WorldCreatorWindow
     }
 
     /// <summary>Draws one selected layer and its region cards, with an optional named-region action.</summary>
-    private void DrawMapLayerRegions(WorldProject.MapLayer layer)
+    private void DrawMapLayerRegions(WorldProject.MapLayer layer, bool showAdd = true)
     {
         GUILayout.Space(CardSpacing);
         GUILayout.BeginVertical(_rowStyle!, GUILayout.ExpandWidth(true));
         GUILayout.BeginHorizontal();
         GUILayout.Label(HumanizeXmlName(layer.Id), _sectionStyle!);
         GUILayout.FlexibleSpace();
-        if (_project!.IsGeographicLayer(layer.Id) && NativeButton("+ Add named region", _buttonStyle!, GUILayout.Width(190), GUILayout.Height(32)))
-        {
-            try
-            {
-                var regionId = _project!.AddGeographicRegion(layer.Id);
-                _paintLayerId = layer.Id;
-                _paintRegionId = regionId;
-                _status = "Added " + regionId + ". Rename it, then paint it onto the map.";
-            }
-            catch (Exception e)
-            {
-                _status = "Could not add region: " + e.Message;
-            }
-        }
+        if (showAdd) DrawMapRegionAddButton(layer);
         GUILayout.EndHorizontal();
         GUILayout.Label((_project!.IsGeographicLayer(layer.Id) ? "Geographic regions" : "Region mask") + " · " + layer.Regions.Count + " regions", _mutedStyle!);
         if (_project.IsGeographicLayer(layer.Id))
@@ -338,17 +364,31 @@ public sealed partial class WorldCreatorWindow
             }
         }
         GUILayout.Space(14);
-        _mapRegionScrolls.TryGetValue(layer.Id, out var regionScroll);
-        _mapRegionScrolls[layer.Id] = GUILayout.BeginScrollView(regionScroll, false, true, GUIStyle.none, GUI.skin.verticalScrollbar,
-            GUILayout.Height(Math.Min(420, Math.Max(120, ((layer.Regions.Count + 3) / 4) * 110))));
         DrawCardColumns(layer.Regions, region =>
         {
             DrawMapRegionCard(layer, region);
             return false;
         }, inset: _cardStyle!.padding.horizontal + _rowStyle!.padding.horizontal + 35, minimumWidth: 420, maximumWidth: 620, maximumColumns: 4);
 
-        GUILayout.EndScrollView();
         GUILayout.EndVertical();
+    }
+
+    private void DrawMapRegionAddButton(WorldProject.MapLayer layer, bool addPoi = false)
+    {
+        var project = _project!;
+        var title = addPoi ? "POI" : project.IsGeographicLayer(layer.Id) ? "named" : project.IsDeepMiningLayer(layer) ? "deep mining" : null;
+        if (title == null || !NativeButton("+ Add " + title + " region", _buttonStyle!, GUILayout.Width(215), GUILayout.Height(32)))
+            return;
+        _pendingGuideMaskAction = () => ApplyGuideChange(() =>
+        {
+            _paintRegionId = addPoi ? project.AddGuidedPoiRegion(layer) : project.IsGeographicLayer(layer.Id)
+                ? project.AddGeographicRegion(layer.Id) : project.AddDeepMiningRegion(layer);
+            _paintLayerId = layer.Id;
+            _paintMode = true;
+            _eraseMapMode = _editPlayableArea = _pipetteMapMode = false;
+            if (_selectedMapLayers.Add(layer.Id)) LoadMapLayerPreview(layer);
+            MarkGuidedMaskUnsaved();
+        }, "The new region is selected. Paint its location on the map.");
     }
 
     /// <summary>Draws one region colour and name, and selects that region for painting.</summary>
@@ -358,27 +398,32 @@ public sealed partial class WorldCreatorWindow
         GUILayout.BeginHorizontal();
         DrawMapColourCube(new Color(region.R / 255f, region.G / 255f, region.B / 255f));
         var regionName = _project!.GetMapRegionName(region);
-        if (region.NameKey != null || _project.PointsOfInterest.Any(poi => poi.RegionId == region.Id))
-            _project!.SetMapRegionName(region, GUILayout.TextField(regionName, _inputStyle!, GUILayout.MinWidth(70), GUILayout.MaxWidth(160), GUILayout.Height(32)));
+        var deepMining = _project.IsDeepMiningLayer(layer);
+        var deepBackground = deepMining && region.Id == layer.Id + "Background";
+        if (deepBackground)
+            GUILayout.Label("Unpainted area", _mutedStyle!, GUILayout.ExpandWidth(true));
+        else if (region.NameKey != null || _project.PointsOfInterest.Any(poi => poi.RegionId == region.Id))
+            _project!.SetMapRegionName(region, GUILayout.TextField(regionName, _inputStyle!, GUILayout.MinWidth(80), GUILayout.ExpandWidth(true), GUILayout.MinHeight(32)));
         else
-            GUILayout.Label(HumanizeXmlName(region.Id), _mutedStyle!, GUILayout.MinWidth(70), GUILayout.MaxWidth(160), GUILayout.Height(32));
-        GUILayout.Space(10);
+            GUILayout.Label(HumanizeXmlName(region.Id), _mutedStyle!, GUILayout.MinWidth(80), GUILayout.ExpandWidth(true), GUILayout.MinHeight(32));
+        GUILayout.EndHorizontal();
+        GUILayout.BeginHorizontal();
         var selectedRegion = _paintLayerId == layer.Id && _paintRegionId == region.Id;
-        if (!_project!.IsPlayableAreaLayer(layer.Id) && NativeButton(selectedRegion ? "Selected" : "Use colour", _buttonStyle!, GUILayout.Width(120), GUILayout.Height(32)))
+        if (!deepBackground && !_project!.IsPlayableAreaLayer(layer.Id) && NativeButton(selectedRegion ? "Selected" : "Use colour", _buttonStyle!, GUILayout.Width(120), GUILayout.Height(32)))
         {
             _editPlayableArea = false;
             _pipetteMapMode = false;
             _paintMode = true;
             _paintLayerId = layer.Id;
             _paintRegionId = region.Id;
-            if (!_createdMapLayers.Contains(layer.Id))
-                _eraseMapMode = false;
+            _eraseMapMode = false;
             if (_selectedMapLayers.Add(layer.Id))
                 LoadMapLayerPreview(layer);
         }
 
         GUILayout.EndHorizontal();
-        DrawMapRgbField(layer, region);
+        if (!deepBackground) DrawMapRgbField(layer, region);
+        if (deepMining && !deepBackground) DrawDeepMiningMix(layer, region);
         foreach (var poi in _project!.PointsOfInterest.Where(item => item.RegionId == region.Id))
         {
             GUILayout.Label("Description", _mutedStyle!);
@@ -452,13 +497,10 @@ public sealed partial class WorldCreatorWindow
         GUILayout.Label("MAP LAYERS", _sectionStyle!);
         if (_project!.CanAddGeographicLayer && NativeButton("+ Create geographic layer", _buttonStyle!, GUILayout.Height(28)))
             CreateGeographicLayer();
-        _mapLayerScroll = GUILayout.BeginScrollView(_mapLayerScroll, GUILayout.Height(Math.Min(360, Math.Max(40, _project.MapLayers.Count * 32))));
-        foreach (var layer in _project!.MapLayers)
-        {
+        _mapLayerToggleStyle ??= new GUIStyle(GUI.skin.toggle) { wordWrap = true, fixedHeight = 0 };
+        foreach (var layer in _project.MapLayers)
             DrawMapLayerVisibilityToggle(layer);
-        }
 
-        GUILayout.EndScrollView();
         GUILayout.EndVertical();
     }
 
@@ -466,7 +508,11 @@ public sealed partial class WorldCreatorWindow
     private void DrawMapLayerVisibilityToggle(WorldProject.MapLayer layer)
     {
         var selected = _selectedMapLayers.Contains(layer.Id);
-        var next = GUILayout.Toggle(selected, layer.Id);
+        var exportedPrefix = layer.Id.LastIndexOf("_WCData_", StringComparison.Ordinal);
+        var label = exportedPrefix >= 0 ? layer.Id.Substring(exportedPrefix + "_WCData_".Length) : layer.Id;
+        if (label.StartsWith("WCPlayableBounds", StringComparison.Ordinal) || label.EndsWith("_WCPlayableBounds", StringComparison.Ordinal))
+            label = "Playable area";
+        var next = GUILayout.Toggle(selected, new GUIContent(HumanizeXmlName(label), layer.Id), _mapLayerToggleStyle!);
         if (next == selected)
             return;
         if (next)

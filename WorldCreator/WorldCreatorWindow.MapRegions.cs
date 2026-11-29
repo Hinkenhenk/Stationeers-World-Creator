@@ -9,9 +9,12 @@ public sealed partial class WorldCreatorWindow
     /// <summary>Explains the replacement pixels and linked records before showing the native delete prompt.</summary>
     private void ConfirmRemoveMapRegion(WorldProject.MapLayer layer, WorldProject.MapLayer.Region region)
     {
-        var replacement = layer.Regions.FirstOrDefault(other => other != region);
+        var remaining = layer.Regions.Where(other => other != region);
+        var replacement = remaining.FirstOrDefault(other => other.Id == layer.Id + "Background") ?? remaining.FirstOrDefault();
+        var keepDeepMask = replacement == null && _project!.IsDeepMiningLayer(layer);
         var message = "Delete " + _project!.GetMapRegionName(region) + "?\n\n" +
-            (replacement == null ? "This is the last region, so its mask will also be removed." :
+            (keepDeepMask ? "Its painted area will become unpainted. You can add a new region to the mask." :
+             replacement == null ? "This is the last region, so its mask will also be removed." :
             "Its painted area will use " + _project.GetMapRegionName(replacement) + ".") +
             " Linked POIs, resource placements and boundary rules will be removed from this draft. Source files stay unchanged.";
         ConfirmEditorAction("Delete region?", message, "Delete", () => RemoveMapRegion(layer, region, replacement));
@@ -21,9 +24,17 @@ public sealed partial class WorldCreatorWindow
     private void RemoveMapRegion(WorldProject.MapLayer layer, WorldProject.MapLayer.Region region, WorldProject.MapLayer.Region? replacement)
     {
         LoadMapLayerPreview(layer);
-        if (replacement != null && (!_mapLayerPreviews.ContainsKey(layer.Id) || !_mapLayerPixels.ContainsKey(layer.Id)))
+        var keepDeepMask = replacement == null && _project!.IsDeepMiningLayer(layer);
+        if ((replacement != null || keepDeepMask) && (!_mapLayerPreviews.ContainsKey(layer.Id) || !_mapLayerPixels.ContainsKey(layer.Id)))
             throw new InvalidOperationException("The mask must be available before its region can be deleted.");
+        if (keepDeepMask)
+        {
+            replacement = _project!.AddDeepMiningBackground(layer);
+            _createdMapLayers.Add(layer.Id);
+        }
         _project!.RemoveMapRegion(layer, region);
+        if (_deepMiningEditLayer == layer && _deepMiningEditRegion == region.Id) CloseDeepMiningMix();
+        MarkGuidedMaskUnsaved();
         _mapUndo.RemoveLayer(layer.Id);
         _mapRgbDrafts.Remove(layer.Id + "/" + region.Id);
         _poiPositions.Remove(region.Id);
@@ -45,13 +56,7 @@ public sealed partial class WorldCreatorWindow
         }
         else
         {
-            if (_mapLayerPreviews.TryGetValue(layer.Id, out var texture)) Destroy(texture);
-            _mapLayerPreviews.Remove(layer.Id);
-            _mapLayerPixels.Remove(layer.Id);
-            _mapSourcePng.Remove(layer.Id);
-            _selectedMapLayers.Remove(layer.Id);
-            _editedMapLayers.Remove(layer.Id);
-            _createdMapLayers.Remove(layer.Id);
+            ForgetRemovedMapLayer(layer.Id);
         }
         if (_paintLayerId == layer.Id)
         {
@@ -59,5 +64,21 @@ public sealed partial class WorldCreatorWindow
             if (replacement == null) _paintLayerId = _project.MapLayers.FirstOrDefault()?.Id;
         }
         _status = "Deleted the region and updated its mask and world bindings.";
+    }
+
+    private void ForgetRemovedMapLayer(string? id)
+    {
+        if (id == null || _project!.MapLayers.Any(layer => layer.Id == id)) return;
+        if (_deepMiningEditLayer?.Id == id) CloseDeepMiningMix();
+        if (_mapLayerPreviews.TryGetValue(id, out var texture)) Destroy(texture);
+        _mapLayerPreviews.Remove(id);
+        _mapLayerPixels.Remove(id);
+        _mapSourcePng.Remove(id);
+        _selectedMapLayers.Remove(id);
+        _editedMapLayers.Remove(id);
+        _createdMapLayers.Remove(id);
+        _mapUndo.RemoveLayer(id);
+        foreach (var key in _mapRgbDrafts.Keys.Where(key => key.StartsWith(id + "/", StringComparison.Ordinal)).ToArray())
+            _mapRgbDrafts.Remove(key);
     }
 }

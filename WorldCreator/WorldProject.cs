@@ -33,7 +33,10 @@ internal sealed partial class WorldProject
     internal string? MiniMapAssetPath { get; private set; }
     internal string? SourceAssetRoot => _sourceAssetRoot;
     internal string? SourceGameDataRoot => _sourceGameDataRoot;
-    internal string PrimaryBodyId => WorldFields.FirstOrDefault(entry => entry.Label.EndsWith(" / Primary body ID", StringComparison.Ordinal))?.Value ?? (string? )_world.Element("PrimaryBody")?.Attribute("Id") ?? "Sun";
+    internal string? SourceWorldFile { get; }
+    internal string? SourceFilesRoot => SourceWorldFile == null ? null :
+        _sourceAssetRoot != null ? Path.GetFullPath(_sourceAssetRoot) : Path.GetDirectoryName(SourceWorldFile);
+    internal string PrimaryBodyId => (string?)_world.Element("PrimaryBody")?.Attribute("Id") ?? "Sun";
     internal string TerrainWorldSize { get; private set; } = "(not set)";
     internal int PointOfInterestCount { get; private set; }
 
@@ -111,12 +114,13 @@ internal sealed partial class WorldProject
     }
 
     /// <summary>Loads a native or custom world into an independent editable draft, including its referenced equipment, weather and orbit.</summary>
-    private WorldProject(string assets, string sourceFile, bool isAbsolute, XElement? blankWorld)
+    private WorldProject(string assets, string sourceFile, bool isAbsolute, XElement? blankWorld, XDocument? sourceDocument = null)
     {
         _assets = assets;
         _sourceWorldDirectory = string.IsNullOrEmpty(sourceFile) ? string.Empty : Path.GetDirectoryName(sourceFile)?.Replace('\\', '/') ?? string.Empty;
         var file = isAbsolute ? sourceFile : Path.Combine(assets, "Worlds", sourceFile);
-        var document = blankWorld == null ? XDocument.Load(file, LoadOptions.PreserveWhitespace) : null;
+        SourceWorldFile = blankWorld == null ? Path.GetFullPath(file) : null;
+        var document = blankWorld == null ? sourceDocument ?? XDocument.Load(file, LoadOptions.PreserveWhitespace) : null;
         var root = document?.Root ?? new XElement("GameData");
         _sourceXml = root;
         var sourceDirectory = isAbsolute ? Path.GetDirectoryName(file) : null;
@@ -152,7 +156,12 @@ internal sealed partial class WorldProject
         }
 
         InitializeExtraCelestialDefinitions();
-        if (isAbsolute) LoadCustomStar(file);
+        if (isAbsolute)
+        {
+            LoadCustomStar(file);
+            LoadCustomSkybox(file);
+            LoadCompanionStar(file);
+        }
         RefreshOptionalSettings();
         InitializeSpaceMapSettings();
     }

@@ -96,8 +96,10 @@ internal sealed class CelestialBodyCatalog
                 central.Primary = new XElement(primary!);
                 central.SunPrefab = (string?)world.Element("SunPrefabName");
                 var prefab = world.Element("Skybox")?.Elements("PlanetPrefab").FirstOrDefault(item => (string?)item.Element("Name") == central.Id);
+                if (prefab == null && central.SunPrefab == "MagmaSun")
+                    prefab = world.Element("Skybox")?.Elements("PlanetPrefab").FirstOrDefault(item => (string?)item.Element("Name") == "Janus");
                 central.PrimaryPrefab = prefab == null ? null : new XElement(prefab);
-                central.BlackHole = central.BlackHole || world.Element("PreviewScene")?.Descendants("Prefab").Elements("Name")
+                central.BlackHole = (string?)prefab?.Element("Name") == "Janus" || world.Element("PreviewScene")?.Descendants("Prefab").Elements("Name")
                     .Any(name => name.Value.IndexOf("blackhole", StringComparison.OrdinalIgnoreCase) >= 0 || name.Value.IndexOf("black hole", StringComparison.OrdinalIgnoreCase) >= 0) == true;
             }
             foreach (var reference in world.Element("CelestialBodies")?.Elements() ?? Enumerable.Empty<XElement>())

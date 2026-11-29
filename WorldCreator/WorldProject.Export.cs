@@ -10,7 +10,8 @@ namespace WorldCreator;
 internal sealed partial class WorldProject
 {
     /// <summary>Validates the draft, writes a complete temporary mod and publishes it only after its packaged files pass validation.</summary>
-    internal string Export(string modsDirectory, string id, string displayName, bool updateExisting = false)
+    internal string Export(string modsDirectory, string id, string displayName, bool updateExisting = false, string? workshopItemId = null,
+        Action<XDocument>? gameValidation = null)
     {
         if (updateExisting && !CanUpdateExport(modsDirectory, id))
             throw new IOException("Only the loaded World Creator local mod can be updated. Load it first, or use a different World ID to create a copy.");
@@ -20,17 +21,26 @@ internal sealed partial class WorldProject
         var issue = ValidateForExport(modsDirectory, id, displayName, updateExisting).FirstOrDefault(item => item.IsError);
         if (issue.IsError)
             throw new InvalidOperationException(issue.Text);
+        string? workshopHandle = null;
+        if (!string.IsNullOrWhiteSpace(workshopItemId))
+        {
+            if (!ulong.TryParse(workshopItemId.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value == 0)
+                throw new InvalidOperationException("Overview → Workshop item ID: enter the number from your existing Workshop item.");
+            workshopHandle = value.ToString(CultureInfo.InvariantCulture);
+        }
         var target = Path.Combine(modsDirectory, "WorldCreator_" + id);
         ApplyDraftFields();
         var worldOutput = CreateExportWorld(id, displayName);
         var changedMapLayers = PrepareEditedMapLayers(worldOutput, id);
         PreparePlayableAreaIdentifiers(worldOutput, id);
+        var existingWorld = updateExisting ? XDocument.Load(Path.Combine(target, "GameData", "world.xml")).Descendants("World").Single() : null;
+        PrepareWorldDataIdentifiers(worldOutput, id, existingWorld);
         var changedWeather = _hasImportedWeatherDefinitions || WeatherFields.Any(f => f.Value != f.Original) || _weather.Any(w => _userWeatherIds.Contains((string? )w.Event.Attribute("Id") ?? string.Empty));
         var weatherCopies = PrepareWeatherCopies(worldOutput, id, changedWeather, out var weatherNames);
         var changedOrbit = _orbitBody != null && (_hasImportedOrbitBody || _rotationChanged || OrbitFields.Any(f => f.Value != f.Original));
         RewriteExportOrbitReferences(worldOutput, id, changedOrbit);
         var data = CreateExportData(worldOutput, id, changedWeather, changedOrbit, weatherCopies);
-        AddExportCelestialDefinitions(data, id);
+        var celestialIds = AddExportCelestialDefinitions(data, id);
         AddExportSpaceMap(data, id);
         PrepareTextureReplacements(data, id);
         RepairMissingTemplateAssetPaths(worldOutput, id);
@@ -40,10 +50,20 @@ internal sealed partial class WorldProject
         try
         {
             WriteModMetadata(temporary, id, displayName);
-            if (updateExisting) PreserveExportMetadata(target, temporary, displayName);
-            WriteCustomStar(temporary, worldOutput);
+            if (updateExisting) PreserveExportMetadata(target, temporary, displayName, (string?)existingWorld?.Element("Description")?.Attribute("Value"));
+            if (workshopItemId != null)
+            {
+                var metadataPath = Path.Combine(temporary, "About", "About.xml");
+                var metadata = XDocument.Load(metadataPath);
+                metadata.Root!.SetElementValue("WorkshopHandle", workshopHandle);
+                metadata.Save(metadataPath);
+            }
+            WriteRuntimeVisuals(temporary, worldOutput, celestialIds);
             WriteRuntimeLavaMap(worldOutput, temporary, id);
-            new XDocument(data).Save(Path.Combine(temporary, "GameData", "world.xml"));
+            var document = new XDocument(data);
+            gameValidation?.Invoke(document);
+            document.Save(Path.Combine(temporary, "GameData", "world.xml"));
+            WriteModArtwork(temporary);
             WriteExportLanguage(temporary, weatherNames);
             WriteStartingEquipment(temporary);
             CopyImportedAssets(importedAssets, temporary);
@@ -64,6 +84,7 @@ internal sealed partial class WorldProject
 
         _exportDirectory = Path.GetFullPath(target);
         ExportedWorldId = id;
+        ExportFilesRevision++;
         return target;
     }
 
@@ -87,9 +108,67 @@ internal sealed partial class WorldProject
             worldOutput.AddFirst(name);
         name.RemoveAttributes();
         name.SetAttributeValue("Value", displayName.Trim());
-        if (CompiledTerrainFiles.Count > 0 || _isBlankProject)
+        var firstStart = worldOutput.Element("StartCondition");
+        var defaultStart = worldOutput.Elements("StartCondition").FirstOrDefault(start =>
+            string.Equals((string?)start.Attribute("IsDefault"), "true", StringComparison.OrdinalIgnoreCase));
+        // Stationeers opens the first listed starting profile in the New World menu.
+        if (defaultStart != null && defaultStart != firstStart)
+        {
+            defaultStart.Remove();
+            firstStart!.AddBeforeSelf(defaultStart);
+        }
+        if (CompiledTerrainFiles.Count > 0 || NeedsBlankTerrainPath)
             worldOutput.Element("TerrainSettings")?.SetAttributeValue("Path", "Worlds/" + id + "/Terrain");
         return worldOutput;
+    }
+
+    private void PrepareWorldDataIdentifiers(XElement world, string worldId, XElement? existingWorld)
+    {
+        var prefix = worldId + "_WCData_";
+        var sourcePrefix = (string?)_world.Attribute("Id") + "_WCData_";
+        var boundaryPrefix = worldId + "_WCPlayableBounds";
+        var regionSets = world.Descendants("RegionSet").Where(set => set.Element("Texture") != null).ToArray();
+        ScopeIdentifiers(regionSets, world.Descendants("RegionSet"));
+        ScopeIdentifiers(regionSets.SelectMany(set => set.Elements("Region")), world.Descendants("Region"));
+        var newPoints = world.Elements("PointOfInterest")
+            .Where(poi => ((string?)poi.Attribute("Id"))?.IndexOf("_WCGuidedPOI", StringComparison.Ordinal) >= 0).ToArray();
+        ScopeIdentifiers(newPoints, newPoints);
+        var minables = world.Elements("Minables");
+        ScopeIdentifiers(minables.Where(deposit => deposit.Element("OreVein") != null), minables);
+        var deepMinables = world.Elements("DeepMinables");
+        ScopeIdentifiers(deepMinables.Where(deposit => deposit.Element("Quantity") != null &&
+            deposit.Element("Time") != null && deposit.Element("ReagentMix") != null), deepMinables);
+        var roundRobins = world.Elements("RandomStartLocation");
+        // Existing saves can store a hash of the original start location ID.
+        var savedStarts = existingWorld == null ? null : StartDefinitions(existingWorld).Attributes("Id")
+            .Select(attribute => attribute.Value).ToHashSet(StringComparer.Ordinal);
+        ScopeIdentifiers(StartDefinitions(world).Where(start => savedStarts?.Contains((string?)start.Attribute("Id") ?? "") != true),
+            world.Descendants("StartLocation").Concat(roundRobins));
+
+        static IEnumerable<XElement> StartDefinitions(XElement settings) =>
+            settings.Elements("StartLocation").Where(location => location.Element("Position") != null)
+                .Concat(settings.Elements("RandomStartLocation").Where(location => location.Elements("StartLocation").Any()));
+
+        void ScopeIdentifiers(IEnumerable<XElement> definitions, IEnumerable<XElement> references)
+        {
+            // These definitions register globally in Stationeers, including when the player selects another world.
+            var ids = definitions.Attributes("Id").Select(attribute => attribute.Value)
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Distinct(StringComparer.Ordinal)
+                .ToDictionary(value => value, ScopedId, StringComparer.Ordinal);
+            if (ids.Values.Distinct(StringComparer.Ordinal).Count() != ids.Count)
+                throw new InvalidOperationException("World data IDs collide after assigning the world ID prefix.");
+
+            foreach (var attribute in references.Attributes("Id"))
+                if (ids.TryGetValue(attribute.Value, out var replacement)) attribute.Value = replacement;
+        }
+
+        string ScopedId(string value)
+        {
+            if (value.StartsWith(prefix, StringComparison.Ordinal) || value.StartsWith(boundaryPrefix, StringComparison.Ordinal))
+                return value;
+            return prefix + (value.StartsWith(sourcePrefix, StringComparison.Ordinal) ? value.Substring(sourcePrefix.Length) : value);
+        }
     }
 
     /// <summary>Assigns world-specific texture paths to edited region masks and collects the bytes to package.</summary>
@@ -102,7 +181,8 @@ internal sealed partial class WorldProject
             if (!_mapLayerTextures.TryGetValue(layer.Id, out var textureBytes))
                 continue;
             var relativePath = "Worlds/" + id + "/Textures/MapLayer_" + i.ToString(CultureInfo.InvariantCulture) + ".png";
-            var regionSet = worldOutput.Descendants("RegionSet").FirstOrDefault(e => (string? )e.Attribute("Id") == layer.Id);
+            var regionSet = worldOutput.Descendants("RegionSet").FirstOrDefault(e =>
+                (string?)e.Attribute("Id") == layer.Id && e.Element("Texture") != null);
             var texture = regionSet?.Element("Texture") ?? throw new InvalidOperationException("Map layer has no Texture element: " + layer.Id);
             texture.SetAttributeValue("Path", relativePath);
             texture.SetAttributeValue("Format", "RGB24");
@@ -179,7 +259,9 @@ internal sealed partial class WorldProject
     }
 
     /// <summary>Creates the package directories and writes the user-facing mod metadata.</summary>
-    private static void WriteModMetadata(string temporary, string id, string displayName)
+    private const string DefaultModDescription = "Custom world created with World Creator.";
+
+    private void WriteModMetadata(string temporary, string id, string displayName)
     {
         Directory.CreateDirectory(Path.Combine(temporary, "About"));
         Directory.CreateDirectory(Path.Combine(temporary, "GameData"));
@@ -187,9 +269,9 @@ internal sealed partial class WorldProject
             "ModMetadata",
             new XElement("Name", displayName.Trim()),
             new XElement("ModID", "worldcreator.world." + id),
-            new XElement("Author", "World Creator"),
-            new XElement("Version", "1.0"),
-            new XElement("Description", "Custom world created with World Creator.")
+            new XElement("Author", string.IsNullOrWhiteSpace(ModAuthor) ? "World Creator" : ModAuthor!.Trim()),
+            new XElement("Version", string.IsNullOrWhiteSpace(ModVersion) ? "1.0" : ModVersion!.Trim()),
+            new XElement("Description", string.IsNullOrWhiteSpace(WorldDescription) ? DefaultModDescription : WorldDescription)
         )).Save(Path.Combine(temporary, "About", "About.xml"));
     }
 
@@ -216,7 +298,7 @@ internal sealed partial class WorldProject
         if (languageRecords.Count > 0)
         {
             var language = new XElement(
-                "English",
+                "Language",
                 new XElement("Name", "English"),
                 new XElement("Code", "EN"),
                 new XElement("Font", "font_english"),
@@ -281,7 +363,7 @@ internal sealed partial class WorldProject
                 new[] { "Compiled terrain copied from Stationeers Terrain Tools.", "The world XML references this directory as Worlds/" + id + "/Terrain.", "If the world fails to load, check the game's log for terrain asset resolver errors." }
             );
         }
-        else if (_isBlankProject)
+        else if (NeedsBlankTerrainPath)
         {
             Directory.CreateDirectory(Path.Combine(temporary, "GameData", "Worlds", id, "Terrain"));
         }
@@ -395,7 +477,7 @@ internal sealed partial class WorldProject
             warnings.Add("Spawn IDs not found in installed game definitions or this export; confirm an enabled mod provides them: " + string.Join(", ", externalSpawnIds));
         if (CompiledTerrainFiles.Count == 0 && TerrainSourceFiles.Count > 0)
             warnings.Add("Terrain source maps are included, but they are not compiled terrain. Import them with the game's Terrain Tools before using this world as a playable custom terrain world.");
-        else if (CompiledTerrainFiles.Count == 0 && _isBlankProject)
+        else if (CompiledTerrainFiles.Count == 0 && NeedsBlankTerrainPath)
             warnings.Add("No compiled terrain files are included. A blank world needs terrain compiled with the game's Terrain Tools before it can load as a playable world.");
         if (_weather.Any(weather => weather.Event.Elements("Fog").Skip(1).Any()))
             warnings.Add("At least one weather definition contains repeated Fog elements. The installed game serializes one Fog field per event, so extra Fog cards may not render as separate layers.");

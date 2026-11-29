@@ -10,6 +10,7 @@ internal sealed partial class WorldProject
 {
     private readonly Dictionary<string, string> _sourceMapText = new Dictionary<string, string>(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _mapTextEdits = new Dictionary<string, string>(StringComparer.Ordinal);
+    private Dictionary<string, string>? _installedMapText;
 
     /// <summary>Reads player-facing text while preserving imported keys and literal values.</summary>
     internal string GetPoiText(PointOfInterest poi, string elementName)
@@ -44,13 +45,36 @@ internal sealed partial class WorldProject
     private XElement FindPoi(PointOfInterest poi) => _world.Descendants("PointOfInterest").First(element => (string?)element.Attribute("Id") == poi.Id);
 
     /// <summary>Resolves text from edits, custom geographic names or the imported language records.</summary>
-    private bool TryGetMapText(string key, out string text) => _mapTextEdits.TryGetValue(key, out text!) || _mapRegionNames.TryGetValue(key, out text!) || _sourceMapText.TryGetValue(key, out text!);
+    private bool TryGetMapText(string key, out string text) => _mapTextEdits.TryGetValue(key, out text!) ||
+        _mapRegionNames.TryGetValue(key, out text!) || _sourceMapText.TryGetValue(key, out text!) ||
+        (_installedMapText ??= LoadInstalledMapText()).TryGetValue(key, out text!);
+
+    private Dictionary<string, string> LoadInstalledMapText()
+    {
+        var translations = new Dictionary<string, string>(StringComparer.Ordinal);
+        var path = Path.Combine(_assets, "Language", "english.xml");
+        if (!File.Exists(path)) return translations;
+        try
+        {
+            var keys = _world.Elements("RegionSet").Concat(_world.Elements("PointOfInterest"))
+                .SelectMany(element => element.Descendants().Attributes("Key")).Select(attribute => attribute.Value).ToHashSet(StringComparer.Ordinal);
+            var records = XDocument.Load(path).Root?.Element("Interface")?.Elements("Record") ?? Enumerable.Empty<XElement>();
+            foreach (var record in records)
+                if ((string?)record.Element("Key") is { } key && keys.Contains(key) && (string?)record.Element("Value") is { } value)
+                    translations.TryAdd(key, value);
+        }
+        catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is System.Xml.XmlException)
+        {
+            // A missing game translation can fall back to the region ID.
+        }
+        return translations;
+    }
 
     /// <summary>Checks that automatically managed POI keys have their corresponding exported English text.</summary>
-    private void ValidateMapTextExport(string folder)
+    private void ValidateMapTextExport(XElement? languageRecords)
     {
         if (_mapTextEdits.Count == 0) return;
-        var records = XDocument.Load(Path.Combine(folder, "GameData", "Language", "english.xml")).Root!.Element("Interface")!.Elements("Record");
+        var records = languageRecords?.Elements("Record") ?? Enumerable.Empty<XElement>();
         foreach (var pair in _mapTextEdits)
             if (records.Count(record => (string?)record.Element("Key") == pair.Key && (string?)record.Element("Value") == pair.Value) != 1)
                 throw new InvalidDataException("The exported region text is missing or duplicated: " + pair.Key);

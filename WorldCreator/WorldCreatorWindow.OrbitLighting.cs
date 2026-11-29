@@ -10,11 +10,18 @@ public sealed partial class WorldCreatorWindow
     /// <summary>Renders with only the marker's light and a dim neutral ambient floor, restoring the game scene even if rendering fails.</summary>
     private void RenderIsolatedOrbitSpheres()
     {
-        WithIsolatedOrbitLighting(() =>
+        var light = _orbitSphereLight!;
+        var savedColour = light.color;
+        try
         {
-            RenderOrbitSphere(_orbitPrimarySurfaceTexture!, _orbitSunRenderTexture!, emissive: _orbitPrimaryIsBlackHole || _orbitPrimaryIsStar);
-            RenderOrbitSphere(_orbitPlanetSurfaceTexture!, _orbitPlanetRenderTexture!, emissive: false);
-        });
+            light.color = _orbitDaylight;
+            WithIsolatedOrbitLighting(() =>
+            {
+                RenderOrbitSphere(_orbitPrimarySurfaceTexture!, _orbitSunRenderTexture!, _orbitPrimaryIsBlackHole || _orbitPrimaryIsStar, _orbitStarTint, _orbitStarGlow);
+                RenderOrbitSphere(_orbitPlanetSurfaceTexture!, _orbitPlanetRenderTexture!, emissive: false);
+            });
+        }
+        finally { light.color = savedColour; }
     }
 
     /// <summary>Limits a synchronous preview render to its own light and restores the main-menu lighting on every exit.</summary>

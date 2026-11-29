@@ -37,6 +37,9 @@ public sealed partial class WorldCreatorWindow
         if (NativeButton("Create a New World\nStart with a blank world and edit its settings", _primaryButtonStyle!, GUILayout.Height(86)))
             StartBlankProject();
         GUILayout.Space(12);
+        if (NativeButton("Guided Setup\nBuild a world one step at a time", _buttonStyle!, GUILayout.Height(68)))
+            StartBlankProject(guided: true);
+        GUILayout.Space(12);
         if (NativeButton("Load a World\nContinue from an installed custom world mod", _buttonStyle!, GUILayout.Height(86)))
         {
             ScanWorlds();
@@ -47,7 +50,7 @@ public sealed partial class WorldCreatorWindow
     }
 
     /// <summary>Resets project identity and opens the editor with blank world settings.</summary>
-    private void StartBlankProject()
+    private void StartBlankProject(bool guided = false)
     {
         _template = 0;
         _presetSelection = -1;
@@ -55,6 +58,14 @@ public sealed partial class WorldCreatorWindow
         _name = "My World";
         _pendingPage = 0;
         LoadTemplate();
+        ResetGuide(guided);
+        if (guided && _project != null)
+        {
+            _name = "";
+            _project.SetWorldDescription("");
+            _status = "";
+            _compiledTerrainPath = "";
+        }
         _pendingScreen = 3;
     }
 
@@ -192,6 +203,7 @@ public sealed partial class WorldCreatorWindow
         try
         {
             _project = new WorldProject(Path.Combine(Application.dataPath, "StreamingAssets"), path, true);
+            ResetGuide(false);
             _template = -1;
             _presetSelection = -1;
             var mods = ModSearchPaths.LocalMods(Assets.Scripts.Serialization.Settings.CurrentData?.SavePath);

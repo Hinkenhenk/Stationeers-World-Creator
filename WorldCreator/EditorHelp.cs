@@ -2,6 +2,72 @@
 
 internal static class EditorHelp
 {
+    internal static readonly (int Page, string Title, (string Title, string Body)[] Sections)[] GuidedChapters =
+    {
+        (0, "Name and describe your world", new[]
+        {
+            ("World name", "This is the name players will see in New World. Guided Setup creates the internal World ID from it."),
+            ("Description", "Tell players what makes the world different or what to expect when they land. This also supplies the local mod description.")
+        }),
+        (5, "Choose terrain", new[]
+        {
+            ("Use a default world", "Choose a built-in landscape to reuse its compiled terrain, map masks and terrain-related settings. You can review and edit the masks in the next step."),
+            ("Create a heightmap", "Make a square 4096 × 4096 heightmap in a terrain editor. Use dark values for low terrain and light values for high terrain. Export it as headerless, little-endian float32 RAW or DATA, with one sample per pixel. An ordinary PNG is suitable as a map reference, but Terrain Tools expects the raw height values."),
+            ("Compile your heightmap", "Choose the heightmap here to validate it. In Terrain Tools, open Import, choose the same heightmap, set the height range and click Import Voxel Data. In Save, use Save Terrain Data to write the indexed Terrain<number>.dat files. Reopen World Creator and choose that folder."),
+            ("Already compiled?", "You can choose the compiled folder directly if you already have the Terrain Tools output.")
+        }),
+        (7, "Set up map masks", new[]
+        {
+            ("Start with matching maps", "Built-in terrain brings its corresponding masks. For imported terrain, add an image as a visual reference under Mask files or start with a blank map."),
+            ("Edit the masks you need", "Use Map Layers to add a geographic mask, then select it under Mask. Paint exact region colours or use Playable area on a bounds mask. A mask describes a region, boundary or resource area on top of the terrain."),
+            ("Keep regions linked", "Check the chosen region colour and name before painting. The editor retains the region links when you rename an existing region.")
+        }),
+        (8, "Set landing and starting gear", new[]
+        {
+            ("Landing reference", "Latitude and longitude set the location on the celestial body for its day and night cycle."),
+            ("Globe preview", "Drag the globe to inspect the red landing marker. The yellow marker shows the light direction."),
+            ("Terrain spawn", "Reuse the terrain's landing sites or add one at X and Z in metres from the centre of the map. Pick a spot inside your playable area. The spawn radius lets the game search around that point."),
+            ("Starting profile", "Choose the installed profile that supplies the starting equipment. Customize it here if you want to change the contents. You can fine-tune landing and equipment after finishing Guided Setup.")
+        }),
+        (1, "Set surface conditions", new[]
+        {
+            ("Gravity and temperature", "Use a negative gravity value for downward pull. The baseline temperature is in kelvin. You can build temperature curves for different sun angles in the full editor."),
+            ("Atmosphere gases", "Add each gas in moles and check the pressure estimate. Leaving the mixture empty gives you a vacuum.")
+        }),
+        (0, "Review and create the world", new[]
+        {
+            ("Review your choices", "Check the name and terrain. Use Back to make changes. After exporting, choose Finish to continue editing the world."),
+            ("Mod details", "Set the author and version for the local package. You can add a PNG preview for the mod browser and a separate Workshop thumbnail under 1 MB. The world picker uses the selected terrain's banner when available."),
+            ("Test the exported world", "Create the local world mod, enable it in LaunchPad, then select it in New World. Check the terrain, landing area and starting equipment in game.")
+        })
+    };
+
+    internal static readonly (int Page, string Title, (string Title, string Body)[] Sections)[] GuidedMaskChapters =
+    {
+        (7, "Playable area", new[]
+        {
+            ("Create new", "Start with a fresh boundary over the terrain. Choose a polygon, square or circle. Drag the boundary to resize it or drag inside to move it. For polygons, click an edge to add a corner."),
+            ("Load existing", "Use the mask linked to the chosen terrain or choose a PNG with green playable pixels, blue warning pixels and red restricted pixels."),
+            ("Save and link", "Save your boundary to the draft, then choose Next.")
+        }),
+        (7, "Named regions", new[]
+        {
+            ("Create new", "Replace the draft's named mask and start with only the base region. Add a named region, then paint it onto the map. The default name is shown wherever a region is unassigned."),
+            ("Load existing", "Reuse the linked mask or choose a PNG with colours that match the region cards. On terrain without a named mask, each colour becomes a new region. Save and link to continue.")
+        }),
+        (7, "Points of interest", new[]
+        {
+            ("Create a POI", "Click Add POI region above the map. Its paint colour is selected automatically. Paint its area, then set its name and description in the card below. The marker appears at the centre of its painted pixels."),
+            ("Load existing", "Reuse the linked mask or choose a PNG with colours that match the POI cards. On terrain without a POI mask, each colour becomes a new region. Save and link to continue.")
+        }),
+        (7, "Deep mining regions", new[]
+        {
+            ("Paint resource regions", "Create new starts with an unpainted mask. Click Add deep mining region to create and select a paint colour, then paint where that deposit can be found."),
+            ("Set the ore mix", "Open Edit ore mix on a region card and enter the recoverable percentages. For example, enter 85 for iron, 10 for copper and 5 for silicon. A zero leaves an ore out, and a total below 100 reduces the recoverable yield."),
+            ("Save and link", "Save the painted mask to continue. You can also reuse the linked terrain mask or load a PNG matching the resource colours.")
+        })
+    };
+
     internal static readonly string[] Titles =
     {
         "Overview",
@@ -14,7 +80,8 @@ internal static class EditorHelp
         "Map studio",
         "Starting conditions",
         "Asset libraries",
-        "Asset Creator"
+        "Asset Creator",
+        "World files"
     };
     internal static readonly (string Title, string Body)[] GettingStarted =
     {
@@ -55,6 +122,7 @@ internal static class EditorHelp
         new (string Title, string Body)[]
         {
             ("Installed weather versus My Saved Weather", "Installed Weather lists available game or source-world events. Add to world assigns the selected event; Remove from world excludes it from this project. This does not delete an installed preset. My Saved Weather lists your reusable custom effects. It has its own dropdown so personal saves stay separate from installed examples."),
+            ("Outdoor haze", "Enable atmospheric haze to use the world’s base haze. Lower Distant haze density to make far terrain clearer. Sun haze density controls scattering around the sun, and Low-lying haze density controls haze near the ground. Adjust storm fog on the individual weather effect."),
             ("Create a custom effect", "Enter a Weather ID beginning with WCWeather_ and a readable display name. Create blank effect supplies initial timing and effect values. Copy selected event uses the selected installed event as a starting point for an independent custom effect. Edit the resulting event card below. The game name key is a localization identifier, not a duration or weather type; the new effect's generated key is a suitable starting value."),
             ("Cooldown, start delay and duration", "Cooldown minimum and maximum are measured in game days. Start delay minimum and maximum are seconds before the event becomes active. Duration minimum and maximum are active seconds. Keep each minimum less than or equal to its maximum. Cooldown 0 does not disable an event. Natural weather also has the game's initial scheduling delay, so shorter values do not guarantee a storm immediately on day zero."),
             ("Temperature, sunlight and gameplay", "Day and night temperature offsets are changes in kelvin added while the event runs. Movement speed uses a multiplier: 1 keeps the baseline speed, and values below 1 reduce it. Damage multiplier scales the event's weather-damage contribution; 0 removes that contribution. Solar ratio changes the event's sunlight contribution. Wind strength and direction configure the weather's wind parameters. Wind strength has no confirmed physical unit in this editor; compare it with an installed event rather than treating it as metres per second."),
@@ -146,11 +214,23 @@ internal static class EditorHelp
         },
         new (string Title, string Body)[]
         {
-            ("Create celestial bodies", "Choose a planet, moon or primary star. Enter the orbit or irradiance, then create the body in this draft."),
-            ("Set a star texture", "Import a surface PNG in Asset Libraries. In Asset Creator choose it under Primary Star Appearance and apply. Adjust diameter, glow and light colour here."),
-            ("Export a custom star", "A world using a custom star texture requires World Creator Runtime in LaunchPad. Clear the custom appearance to use the stock sun and drop that requirement on the next export."),
+            ("Choose a celestial template", "Open Create celestial body and choose Planet / moon, Primary star or Black hole · Janus. Planets inherit a surface from the selected template. Primary stars let you select an installed sun. Janus uses the game's black hole geometry and shader."),
+            ("Save and reuse created assets", "When you create a body or apply a skybox or space map, the editor saves a preset on this computer. Open Saved Assets and choose Use preset in this world to make a copy in another draft. Use Apply and save preset to save a sun or black hole from an older world."),
+            ("Edit an existing sun", "Close the creation form and choose the sun under Edit Body Appearance. Apply appearance to keep the changes. The active primary is the one used in the exported world."),
+            ("Inspect the live preview", "Drag to rotate the 3D view as you edit. Size is fitted to the preview. The small image beside the picker shows the selected PNG."),
+            ("Choose textures and colours", "Surface tint, diameter and glow are available with the default surface. The default tint of 1,1,1 keeps the warm sun palette or the original PNG colours. Light RGB changes the daylight. You can also import a PNG in Asset Libraries up to 32 MiB and 4096 × 4096 pixels. On Janus, Disk tint colours the accretion disk and Skybox scale sets the size of the native object."),
+            ("Create a skybox", "Choose Use world sky to tint the installed skybox, or select a 2:1 panoramic PNG imported on Asset Libraries. Panoramas can be up to 4096 × 2048 and 32 MiB. Sky tint changes the background independently of sunlight and haze. Restore world sky removes the override from this draft. Custom skyboxes use World Creator Runtime Library."),
+            ("Export custom materials", "Sun appearance and Janus disk overrides require World Creator Runtime Library in LaunchPad. Use Reset sun appearance or Reset disk appearance, then apply and re-export to use native visuals. Native Janus skybox scale is saved in world XML."),
             ("Preview and select a body", "Use Orbit & seasons to inspect your star texture and choose the playable world's orbit parent. The preview uses illustrative sizes."),
             ("Create rocket travel maps", "In Asset Creator set up a map and its destinations. Use the space map selector in Map Studio to select a map for this world.")
+        },
+        new (string Title, string Body)[]
+        {
+            ("Source", "Open Source to see the folder containing the world you loaded. A native template shows its installed world folder."),
+            ("Export", "Open Export to see the last successful world mod. Use this to check for packaged XML, textures and map masks."),
+            ("Find a file", "Expand a folder and select an XML or config file. Refresh files rereads the selected location."),
+            ("Read and copy XML", "Type in Find to jump to matching lines. Use Previous and Next to move between matches, or Copy XML to copy the full file."),
+            ("Draft changes", "The viewer shows files on disk. Changes made in this editor become visible in the exported files after a successful export.")
         }
     };
 }

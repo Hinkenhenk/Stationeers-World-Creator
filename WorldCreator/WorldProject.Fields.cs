@@ -11,6 +11,8 @@ internal sealed partial class WorldProject
     /// <summary>Provides a player-facing explanation and units for a recognized XML field path.</summary>
     private static string DescribeField(string label)
     {
+        foreach (var setting in WeatherHazeSettings)
+            if (label == "World/World/" + setting.Path) return setting.Tooltip;
         var lower = label.ToLowerInvariant();
         var divider = label.LastIndexOf(" / ", StringComparison.Ordinal);
         var slash = label.LastIndexOf('/');
@@ -148,7 +150,8 @@ internal sealed partial class WorldProject
         string tooltip,
         bool numeric = false,
         bool boolean = false,
-        string group = "Overview"
+        string group = "Overview",
+        string defaultValue = ""
     )
     {
         var segments = string.IsNullOrWhiteSpace(elementPath) ? Array.Empty<string>() : elementPath.Split('/');
@@ -162,7 +165,7 @@ internal sealed partial class WorldProject
         }
 
         var existing = FindExisting();
-        var original = attribute == null ? existing?.Value ?? "" : (string? )existing?.Attribute(attribute) ?? "";
+        var original = attribute == null ? existing?.Value ?? defaultValue : (string? )existing?.Attribute(attribute) ?? defaultValue;
         fields.Add(new Field(group + "/" + label, original, value => WriteWorldFieldValue(world, segments, attribute, value), numeric, boolean, tooltip));
     }
 
@@ -265,6 +268,17 @@ internal sealed partial class WorldProject
             AddAllFields(fields, child, label);
     }
 
+    private const string PrimaryBodyFieldName = "Primary body ID";
+    private const string PrimaryIrradianceFieldName = "Primary star irradiance (W/m²)";
+    private const string SunPrefabFieldName = "Sun prefab ID";
+    internal const double DefaultPrimaryIrradiance = 1367d;
+
+    /// <summary>Looks up an Overview field using the same key format as AddWorldField.</summary>
+    private Field? OverviewField(string name) => WorldFields.FirstOrDefault(field => field.Label == "Overview/" + name);
+
+    internal string PrimaryIrradianceDraft => OverviewField(PrimaryIrradianceFieldName)?.Value
+        ?? (string?)_world.Element("PrimaryBody")?.Attribute("SolarConstant") ?? "";
+
     /// <summary>Binds the overview and presentation controls to their corresponding world XML values.</summary>
     private void InitializeWorldFields()
     {
@@ -277,7 +291,7 @@ internal sealed partial class WorldProject
             _world,
             "PrimaryBody",
             "Id",
-            "Primary body ID",
+            PrimaryBodyFieldName,
             "ID of the primary celestial body used for the world's star and lighting reference."
         );
         AddWorldField(
@@ -285,13 +299,13 @@ internal sealed partial class WorldProject
             _world,
             "PrimaryBody",
             "SolarConstant",
-            "Primary star irradiance (W/m²)",
+            PrimaryIrradianceFieldName,
             "Reference stellar irradiance. The installed orbital calculation uses this value divided by distance in AU squared.",
             true
         );
         AddWorldField(WorldFields, _world, "AmbienceSound", null, "Ambience sound ID", "Installed or mod-provided ambience sound resource used by this world.");
         AddWorldField(WorldFields, _world, "SkyBoxMaterialName", null, "Skybox material ID", "Installed or mod-provided skybox material used by this world.");
-        AddWorldField(WorldFields, _world, "SunPrefabName", null, "Sun prefab ID", "Installed or mod-provided sun and light prefab used by this world.");
+        AddWorldField(WorldFields, _world, "SunPrefabName", null, SunPrefabFieldName, "Installed or mod-provided sun and light prefab used by this world.");
         AddWorldField(
             WorldFields,
             _world,

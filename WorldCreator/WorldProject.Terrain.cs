@@ -1,13 +1,65 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace WorldCreator;
 
 internal sealed partial class WorldProject
 {
+    private static readonly HashSet<XName> TerrainPresetRecords = new HashSet<XName>
+    {
+        "TerrainSettings", "TerrainPrefabName", "PreviewButton", "RegionSet", "GeographicRegionData", "DeepMinablesRegionData",
+        "PlayableArea", "PointOfInterest", "StartLocation", "RandomStartLocation", "Minables", "DeepMinables"
+    };
+
+    internal bool UsesBuiltInTerrain { get; private set; }
+    internal bool HasGuidedTerrain => UsesBuiltInTerrain || CompiledTerrainFiles.Count > 0;
+    private bool NeedsBlankTerrainPath => _isBlankProject && !UsesBuiltInTerrain;
+
+    internal void UseBuiltInTerrain(string sourceFile)
+    {
+        var world = XDocument.Load(Path.Combine(_assets, "Worlds", sourceFile)).Root?.Element("WorldSettings")?.Element("World");
+        var terrainPath = (string?)world?.Element("TerrainSettings")?.Attribute("Path");
+        if (world == null || string.IsNullOrWhiteSpace(terrainPath) ||
+            !Directory.Exists(Path.Combine(_assets, terrainPath.Replace('/', Path.DirectorySeparatorChar))))
+            throw new InvalidOperationException("The selected world's compiled terrain is unavailable.");
+        ReplaceTerrainRecords(world);
+        CompiledTerrainFiles.Clear();
+        TerrainSourceFiles.Remove("Heightmap");
+        UsesBuiltInTerrain = true;
+    }
+
+    internal void UseGuidedCompiledTerrain(string folder)
+    {
+        SetCompiledTerrainFolder(folder);
+        if (!UsesBuiltInTerrain) return;
+        ReplaceTerrainRecords(CreateBlankWorld());
+        UsesBuiltInTerrain = false;
+    }
+
+    private void ReplaceTerrainRecords(XElement template)
+    {
+        var records = template.Elements().Where(element => TerrainPresetRecords.Contains(element.Name)).Select(element => new XElement(element)).ToArray();
+        _world.Elements().Where(element => TerrainPresetRecords.Contains(element.Name)).Remove();
+        _world.Add(records);
+        _mapLayerTextures.Clear();
+        _mapRegionNames.Clear();
+        _mapTextEdits.Clear();
+        _installedMapText = null;
+        MapLayers.Clear();
+        PointsOfInterest.Clear();
+        TerrainSummary.Clear();
+        ResourceFields.Clear();
+        InitializeMapSettings();
+        InitializeResourceFields();
+        RefreshOptionalSettings();
+        _structureChanged = true;
+    }
+
     /// <summary>Validates a terrain input file and records its intended import role.</summary>
     internal void SetTerrainSource(string kind, string path)
     {

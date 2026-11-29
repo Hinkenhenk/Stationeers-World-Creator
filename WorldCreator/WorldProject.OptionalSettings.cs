@@ -73,6 +73,7 @@ internal sealed partial class WorldProject
         var added = new XElement(setting.Element);
         parent.Add(added);
         AddAllFields(AdvancedFields, added, string.Join("/", segments.Take(segments.Length - 1)));
+        BindWeatherHazeFields();
         if (path.Contains("/GlobalAtmosphere/"))
             AddEditableTree(AtmosphereFields, added, "Atmosphere/GlobalAtmosphere");
         MapFields.AddRange(AdvancedFields.Where(f => !MapFields.Contains(f) && (f.Label.IndexOf("/RegionSet", StringComparison.Ordinal) >= 0 || f.Label.IndexOf("/PointOfInterest", StringComparison.Ordinal) >= 0 || f.Label.IndexOf("/PlayableArea", StringComparison.Ordinal) >= 0 || f.Label.IndexOf("/GeographicRegionData", StringComparison.Ordinal) >= 0 || f.Label.IndexOf("/DeepMinablesRegionData", StringComparison.Ordinal) >= 0 || f.Label.IndexOf("/Minables/", StringComparison.Ordinal) >= 0 || f.Label.IndexOf("/DeepMinables/", StringComparison.Ordinal) >= 0)));
