@@ -10,6 +10,9 @@ namespace WorldCreator;
 
 internal sealed partial class WorldProject
 {
+    internal TerrainPaintData? TerrainPaint { get; set; }
+    internal void MarkTerrainPaintEdited() => _structureChanged = true;
+
     private static readonly HashSet<XName> TerrainPresetRecords = new HashSet<XName>
     {
         "TerrainSettings", "TerrainPrefabName", "PreviewButton", "RegionSet", "GeographicRegionData", "DeepMinablesRegionData",
@@ -17,6 +20,42 @@ internal sealed partial class WorldProject
     };
 
     internal bool UsesBuiltInTerrain { get; private set; }
+    internal LibraryAsset? SelectedLibraryTerrain { get; private set; }
+    private int? _builtTerrainSize;
+    internal int? CompiledTerrainSize => SelectedLibraryTerrain?.TerrainSize ?? _builtTerrainSize;
+    internal string? CurrentTerrainFolder
+    {
+        get
+        {
+            if (CompiledTerrainFiles.Count > 0) return Path.GetDirectoryName(CompiledTerrainFiles[0]);
+            var path = ResolveImportedAsset((string?)_world.Element("TerrainSettings")?.Attribute("Path"));
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            var fullPath = Path.IsPathRooted(path) ? path : Path.Combine(_assets, path);
+            return Directory.Exists(fullPath) ? fullPath : null;
+        }
+    }
+
+    internal void UseLibraryTerrain(LibraryAsset? terrain)
+    {
+        if (terrain == null)
+        {
+            if (CompiledTerrainFiles.Count == 0) return;
+            CompiledTerrainFiles.Clear();
+        }
+        else
+        {
+            if (_world.Element("TerrainSettings") == null)
+                throw new InvalidOperationException("This world has no terrain settings.");
+            var (files, size) = AssetLibrary.ReadCompiledTerrain(terrain.FullPath);
+            if (size != terrain.TerrainSize)
+                throw new InvalidDataException("This terrain differs from its library entry. Import it again.");
+            CompiledTerrainFiles.Clear();
+            CompiledTerrainFiles.AddRange(files);
+        }
+        _builtTerrainSize = null;
+        SelectedLibraryTerrain = terrain;
+        _structureChanged = true;
+    }
     internal bool HasGuidedTerrain => UsesBuiltInTerrain || CompiledTerrainFiles.Count > 0;
     private bool NeedsBlankTerrainPath => _isBlankProject && !UsesBuiltInTerrain;
 
@@ -29,13 +68,15 @@ internal sealed partial class WorldProject
             throw new InvalidOperationException("The selected world's compiled terrain is unavailable.");
         ReplaceTerrainRecords(world);
         CompiledTerrainFiles.Clear();
+        _builtTerrainSize = null;
+        SelectedLibraryTerrain = null;
         TerrainSourceFiles.Remove("Heightmap");
         UsesBuiltInTerrain = true;
     }
 
-    internal void UseGuidedCompiledTerrain(string folder)
+    internal void UseGuidedCompiledTerrain(string folder, int? size = null)
     {
-        SetCompiledTerrainFolder(folder);
+        SetCompiledTerrainFolder(folder, size);
         if (!UsesBuiltInTerrain) return;
         ReplaceTerrainRecords(CreateBlankWorld());
         UsesBuiltInTerrain = false;
@@ -71,7 +112,7 @@ internal sealed partial class WorldProject
         if (kind == "Heightmap")
         {
             var settings = _world.Element("TerrainSettings") ?? throw new InvalidOperationException("The template has no TerrainSettings.");
-            var size = (int? )settings.Attribute("WorldSize") ?? 4096;
+            var size = CompiledTerrainSize ?? (int? )settings.Attribute("WorldSize") ?? 4096;
             if (new FileInfo(fullPath).Length != (long)size * size * 4)
                 throw new InvalidOperationException("Heightmap must be a headerless " + size + "x" + size + " little-endian float32 file (" + ((long)size * size * 4).ToString("N0", CultureInfo.InvariantCulture) + " bytes). The game terrain tool is the source of truth for its terrain size.");
             ValidateHeightmapSamples(fullPath);
@@ -110,7 +151,7 @@ internal sealed partial class WorldProject
     }
 
     /// <summary>Validates and records the compiled terrain chunks to package with the world.</summary>
-    internal void SetCompiledTerrainFolder(string folder)
+    internal void SetCompiledTerrainFolder(string folder, int? size = null)
     {
         var fullPath = Path.GetFullPath(folder);
         if (!Directory.Exists(fullPath))
@@ -124,6 +165,15 @@ internal sealed partial class WorldProject
             throw new InvalidOperationException("Compiled terrain files cannot be empty.");
         CompiledTerrainFiles.Clear();
         CompiledTerrainFiles.AddRange(files);
+        _builtTerrainSize = size;
+        SelectedLibraryTerrain = null;
         _structureChanged = true;
+    }
+
+    internal void LinkHeightmapTerrain(string folder, string source, int size, bool guided)
+    {
+        if (guided) UseGuidedCompiledTerrain(folder, size);
+        else SetCompiledTerrainFolder(folder, size);
+        TerrainSourceFiles["Heightmap"] = source;
     }
 }

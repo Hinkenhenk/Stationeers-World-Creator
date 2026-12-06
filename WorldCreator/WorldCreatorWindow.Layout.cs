@@ -160,13 +160,13 @@ public sealed partial class WorldCreatorWindow
             case 4:
                 return "OreDensity multipliers come from this template's world-region entries.";
             case 5:
-                return "Source maps can be compiled with the game's Terrain Tools; compiled chunks can be packaged with this world.";
+                return "Build terrain from a heightmap or choose an existing terrain. World export packages the linked terrain.";
             case 6:
                 return "Advanced XML-backed fields include strings and booleans as well as numbers. Unchanged values and unrecognized nodes are preserved.";
             case WorldFilesPage:
                 return "Browse the world files on disk. Export your draft changes to update these files.";
             case 7:
-                return "Preview and paint region masks. Painting edits this new world copy and includes a custom mask texture in the created mod.";
+                return "Edit region masks, design caves, and choose or paint terrain materials.";
             case 8:
                 return "Choose an installed starting profile, copy it into this world, and adjust its spawn roles without changing the installed game data.";
             case 10:
@@ -357,7 +357,6 @@ public sealed partial class WorldCreatorWindow
         if (_page == 7 && _project != null)
         {
             GUILayout.Space(CardSpacing);
-            DrawSpaceMapSettings();
             DrawMapPreview();
         }
 

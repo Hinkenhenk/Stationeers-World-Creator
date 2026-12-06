@@ -119,6 +119,8 @@ internal sealed partial class WorldProject
         }
         if (CompiledTerrainFiles.Count > 0 || NeedsBlankTerrainPath)
             worldOutput.Element("TerrainSettings")?.SetAttributeValue("Path", "Worlds/" + id + "/Terrain");
+        if (CompiledTerrainSize is { } terrainSize)
+            worldOutput.Element("TerrainSettings")?.SetAttributeValue("WorldSize", terrainSize);
         return worldOutput;
     }
 
@@ -360,7 +362,7 @@ internal sealed partial class WorldProject
                 File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
             File.WriteAllLines(
                 Path.Combine(destination, "README.txt"),
-                new[] { "Compiled terrain copied from Stationeers Terrain Tools.", "The world XML references this directory as Worlds/" + id + "/Terrain.", "If the world fails to load, check the game's log for terrain asset resolver errors." }
+                new[] { "Compiled Stationeers terrain.", "The world XML references this directory as Worlds/" + id + "/Terrain.", "If the world fails to load, check the game's log for terrain asset resolver errors." }
             );
         }
         else if (NeedsBlankTerrainPath)
@@ -379,8 +381,7 @@ internal sealed partial class WorldProject
             var manifest = new List<string>
             {
                 "Stationeers terrain sources selected in World Creator.",
-                "The game Terrain Tools utility must import these files and save compiled terrain before the world can use them.",
-                "Terrain XML still points at the selected built-in template's terrain assets.",
+                "Use Build terrain in World Creator to compile source files into playable terrain.",
                 "Do not save compiled data over the installed game's built-in worlds."
             };
             foreach (var pair in TerrainSourceFiles)

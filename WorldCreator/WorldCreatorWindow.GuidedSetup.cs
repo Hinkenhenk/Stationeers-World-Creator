@@ -135,6 +135,11 @@ public sealed partial class WorldCreatorWindow
     private void DrawGuidedTerrain()
     {
         var project = _project!;
+        if (NativeTerrainBuild.IsRunning)
+        {
+            DrawTerrainCompiler(guided: true);
+            return;
+        }
         GUILayout.BeginVertical(_cardStyle!);
         var mode = NativeDropdown("guide-terrain-mode", _guideTerrainMode, GuidedTerrainModes, _buttonStyle!,
             GUILayout.MaxWidth(370), GUILayout.Height(34));
@@ -164,18 +169,7 @@ public sealed partial class WorldCreatorWindow
         }
         else
         {
-            project.TerrainSourceFiles.TryGetValue("Heightmap", out var heightmap);
-            if (NativeButton("Choose heightmap…", _buttonStyle!, GUILayout.Width(185)))
-                BrowseEditorPath(false, "Choose a float32 heightmap", heightmap ?? "", "", path =>
-                    ApplyGuideChange(() => project.SetTerrainSource("Heightmap", path), "Heightmap ready for Terrain Tools."));
-            if (heightmap != null)
-            {
-                GUILayout.Space(6);
-                GUILayout.Label(Path.GetFileName(heightmap), _mutedStyle!);
-            }
-            GUILayout.Space(10);
-            if (NativeButton("Open Terrain Tools", _buttonStyle!, GUILayout.Width(185)))
-                OpenTerrainTools();
+            DrawTerrainCompiler(guided: true);
             GUILayout.Space(10);
             if (NativeButton("Choose compiled terrain…", _primaryButtonStyle!, GUILayout.Width(230)))
                 BrowseEditorPath(true, "Choose compiled terrain folder", _compiledTerrainPath, "", path => _pendingGuideCompiledFolder = path);
@@ -399,8 +393,9 @@ public sealed partial class WorldCreatorWindow
     {
         0 when string.IsNullOrWhiteSpace(_name) => "Enter a world name to continue.",
         1 when _guideTerrainMode == 0 && !_project!.UsesBuiltInTerrain => "Select a default world and click Use this terrain.",
+        1 when NativeTerrainBuild.IsRunning => "Wait for the terrain build to finish.",
         1 when _guideTerrainMode != 0 && (_project!.UsesBuiltInTerrain || _project.CompiledTerrainFiles.Count == 0) =>
-            "Compile your heightmap in Terrain Tools, then click Choose compiled terrain.",
+            "Build terrain from your heightmap or choose a compiled terrain folder.",
         2 when _guideMask == GuidedMapMask.DeepMining && _deepMiningMixDirty => "Click Apply ore mix or Cancel to finish editing the ore mix.",
         2 when !_guideMaskSaved.Contains(_guideMask) => GuidedMaskNextInstruction(),
         _ => null

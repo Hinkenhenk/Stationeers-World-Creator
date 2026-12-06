@@ -22,6 +22,8 @@ internal sealed partial class WorldProject
     internal void RemoveProjectAsset(string id)
     {
         var asset = ProjectAssets.FirstOrDefault(existing => existing.Id == id) ?? throw new InvalidOperationException("This asset is not in the project.");
+        if (AdvancedFields.Any(field => _textureReplacements.TryGetValue(field.Value, out var assigned) && assigned == asset))
+            throw new InvalidOperationException("Choose a different texture before removing the copy used by this world.");
         ProjectAssets.Remove(asset);
         _structureChanged = true;
     }

@@ -160,6 +160,12 @@ internal sealed partial class WorldProject
         root.Elements("DependsOn").Where(element => (string?)element.Attribute("ModID") == StarRuntimeId).Remove();
         var gameData = Path.Combine(package, "GameData");
         var requiresRuntime = WriteCustomSkybox(gameData, world);
+        if (TerrainPaint is { } paint && Array.Exists(paint.Tiles, tile => tile != 0))
+        {
+            if (paint.Size.ToString(CultureInfo.InvariantCulture) != TerrainWorldSize)
+                throw new InvalidOperationException("Terrain paint matches the previous world size. Restore that terrain or clear its paint before exporting.");
+            requiresRuntime |= paint.Write(gameData, (string)world.Attribute("Id")!);
+        }
         if (WriteCompanionStar(gameData, world, celestialIds)) requiresRuntime = true;
         var config = new XElement("CustomStar", new XAttribute("Version", "1"),
             new XAttribute("WorldId", (string)world.Attribute("Id")!), new XAttribute("PrimaryId", primary));

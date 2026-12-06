@@ -37,7 +37,8 @@ internal sealed partial class WorldProject
     internal string? SourceFilesRoot => SourceWorldFile == null ? null :
         _sourceAssetRoot != null ? Path.GetFullPath(_sourceAssetRoot) : Path.GetDirectoryName(SourceWorldFile);
     internal string PrimaryBodyId => (string?)_world.Element("PrimaryBody")?.Attribute("Id") ?? "Sun";
-    internal string TerrainWorldSize { get; private set; } = "(not set)";
+    private string _sourceTerrainSize = "(not set)";
+    internal string TerrainWorldSize => CompiledTerrainSize?.ToString(CultureInfo.InvariantCulture) ?? _sourceTerrainSize;
     internal int PointOfInterestCount { get; private set; }
 
     internal readonly Dictionary<string, string> TerrainSourceFiles = new Dictionary<string, string>();
@@ -161,6 +162,7 @@ internal sealed partial class WorldProject
             LoadCustomStar(file);
             LoadCustomSkybox(file);
             LoadCompanionStar(file);
+            TerrainPaint = TerrainPaintData.Read(file, (string?)_world.Attribute("Id") ?? "");
         }
         RefreshOptionalSettings();
         InitializeSpaceMapSettings();

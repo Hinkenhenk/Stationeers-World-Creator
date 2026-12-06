@@ -10,6 +10,8 @@ namespace WorldCreator;
 
 public sealed partial class WorldCreatorWindow
 {
+    private enum MapStudioView { Regions, Caves, TerrainMaterials }
+    private MapStudioView _mapStudioView;
     private Texture2D? _mapPreview;
     private Texture2D? _mapReferencePreview;
     private int _mapReferenceSelection;
@@ -23,6 +25,9 @@ public sealed partial class WorldCreatorWindow
     /// <summary>Releases old map editing state and loads the current world minimap when available.</summary>
     private void LoadMapPreview()
     {
+        _mapStudioView = MapStudioView.Regions;
+        ResetCaves();
+        ResetTerrainPaintEditor();
         if (_mapPreview != null)
             Destroy(_mapPreview);
         _mapPreview = null;
@@ -92,6 +97,30 @@ public sealed partial class WorldCreatorWindow
         GUILayout.BeginVertical(_rowStyle!);
         GUILayout.Label("WORLD OVERVIEW", _sectionStyle!);
         GUILayout.Label("World-size setting: " + _project!.TerrainWorldSize + "    ·    Points of interest: " + _project!.PointOfInterestCount, _mutedStyle!);
+        GUILayout.BeginHorizontal();
+        DrawMapStudioTab(MapStudioView.Regions, "Regions");
+        DrawMapStudioTab(MapStudioView.Caves, "Caves");
+        DrawMapStudioTab(MapStudioView.TerrainMaterials, "Terrain Materials");
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
+        GUILayout.Space(CardSpacing);
+        if (_mapStudioView == MapStudioView.Caves)
+        {
+            DrawCaves();
+            GUILayout.EndVertical();
+            return;
+        }
+        if (_mapStudioView == MapStudioView.TerrainMaterials)
+        {
+            DrawCardColumns(new Action[] { DrawTerrainTexturesCard, DrawTerrainPainter }, draw =>
+            {
+                draw();
+                return false;
+            }, inset: 30, minimumWidth: 690, maximumColumns: 2);
+            GUILayout.EndVertical();
+            return;
+        }
+        DrawSpaceMapSettings();
         DrawMapFilesCard();
         GUILayout.Space(CardSpacing);
         GUILayout.BeginHorizontal();
@@ -106,10 +135,19 @@ public sealed partial class WorldCreatorWindow
         GUILayout.EndVertical();
     }
 
-    private void DrawMapCanvas(float size)
+    private void DrawMapStudioTab(MapStudioView view, string title)
+    {
+        if (NativeButton(title, _mapStudioView == view ? _primaryButtonStyle! : _buttonStyle!, GUILayout.Height(32)))
+        {
+            CloseNativePopup();
+            _mapStudioView = view;
+        }
+    }
+
+    private void DrawMapCanvas(float size, bool caves = false)
     {
         GUILayout.BeginVertical(_cardStyle!, GUILayout.Width(size + _cardStyle!.padding.horizontal));
-        var baseMapImage = _mapReferencePreview ?? _mapPreview;
+        var baseMapImage = (caves ? _caveMap : null) ?? _mapReferencePreview ?? _mapPreview;
         if (baseMapImage == null)
             GUILayout.Label("Blank geographic canvas. Add a PNG/JPG from the Asset library if you want a visual guide.", _mutedStyle!);
         {
@@ -130,18 +168,21 @@ public sealed partial class WorldCreatorWindow
                     GUI.color = previousColor;
                 }
 
-                foreach (var layer in _project!.MapLayers.Where(layer => _selectedMapLayers.Contains(layer.Id)))
-                    if (_mapLayerPreviews.TryGetValue(layer.Id, out var overlay) && overlay != null)
-                    {
-                        var previous = GUI.color;
-                        GUI.color = new Color(1, 1, 1, 0.48f);
-                        GUI.DrawTexture(mapRect, overlay, ScaleMode.StretchToFill);
-                        GUI.color = previous;
-                    }
-
-                if (Event.current.type == EventType.Repaint) DrawMapPoiMarkers(mapRect);
-                DrawPlayableArea(mapRect);
-                DrawMapPaint(mapRect);
+                if (caves) DrawCaveMap(mapRect);
+                else
+                {
+                    foreach (var layer in _project!.MapLayers.Where(layer => _selectedMapLayers.Contains(layer.Id)))
+                        if (_mapLayerPreviews.TryGetValue(layer.Id, out var overlay) && overlay != null)
+                        {
+                            var previous = GUI.color;
+                            GUI.color = new Color(1, 1, 1, 0.48f);
+                            GUI.DrawTexture(mapRect, overlay, ScaleMode.StretchToFill);
+                            GUI.color = previous;
+                        }
+                    if (Event.current.type == EventType.Repaint) DrawMapPoiMarkers(mapRect);
+                    DrawPlayableArea(mapRect);
+                    DrawMapPaint(mapRect);
+                }
             }
             finally
             {

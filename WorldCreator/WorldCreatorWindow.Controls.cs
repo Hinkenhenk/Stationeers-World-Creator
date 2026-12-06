@@ -26,11 +26,42 @@ public sealed partial class WorldCreatorWindow
         return GUILayout.Button(new GUIContent("", "Back"), _backButtonStyle!, GUILayout.Width(size.x), GUILayout.Height(size.y));
     }
     /// <summary>Draws an editor action using the selected native-style button layout.</summary>
-    private bool NativeButton(string label, GUIStyle layoutStyle, params GUILayoutOption[] options) => GUILayout.Button(new GUIContent(label), layoutStyle, options);
+    private bool NativeButton(string label, GUIStyle layoutStyle, params GUILayoutOption[] options)
+    {
+        var content = new GUIContent(label);
+        var rect = GUILayoutUtility.GetRect(content, layoutStyle, options);
+        if (Event.current.type == EventType.Repaint)
+            FitButtonLabel(rect, layoutStyle, content);
+        return GUI.Button(rect, content, layoutStyle);
+    }
     /// <summary>Draws an editor action using the selected native-style button layout.</summary>
     private bool NativeButton(string label, params GUILayoutOption[] options) => NativeButton(label, GUI.skin.button, options);
     /// <summary>Draws a button at an explicit rectangle without adding a GUILayout control.</summary>
-    private bool NativeButtonAt(Rect guiRect, string label, GUIStyle layoutStyle) => GUI.Button(guiRect, new GUIContent(label), layoutStyle);
+    private bool NativeButtonAt(Rect guiRect, string label, GUIStyle layoutStyle)
+    {
+        var content = new GUIContent(label);
+        if (Event.current.type == EventType.Repaint)
+            FitButtonLabel(guiRect, layoutStyle, content);
+        return GUI.Button(guiRect, content, layoutStyle);
+    }
+
+    private void FitButtonLabel(Rect rect, GUIStyle style, GUIContent content)
+    {
+        if (rect.width <= 0 || style.CalcSize(content).x <= rect.width) return;
+        var label = content.text;
+        var suffix = label.EndsWith("  ▾", StringComparison.Ordinal) ? "… ▾" : "…";
+        var low = 0;
+        var high = label.Length;
+        while (low < high)
+        {
+            var middle = (low + high + 1) / 2;
+            content.text = label.Substring(0, middle).TrimEnd() + suffix;
+            if (style.CalcSize(content).x <= rect.width) low = middle;
+            else high = middle - 1;
+        }
+        content.text = label.Substring(0, low).TrimEnd() + suffix;
+        RegisterHoverTooltip(rect, label);
+    }
     /// <summary>Arranges native-style options in rows and returns the selected index.</summary>
     private int NativeSelectionGrid(int selected, string[] labels, int columns, GUIStyle style, params GUILayoutOption[] options)
     {
@@ -148,6 +179,7 @@ public sealed partial class WorldCreatorWindow
     /// <summary>Closes the frontmost editor overlay without hiding the underlying draft.</summary>
     internal bool TryCloseOverlay()
     {
+        if (NativeTerrainBuild.IsRunning) return true;
         if (_nativePopupOpen != null)
         {
             CloseNativePopup();

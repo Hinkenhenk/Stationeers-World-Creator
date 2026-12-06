@@ -240,6 +240,9 @@ public sealed partial class WorldCreatorWindow : MonoBehaviour
     /// <summary>Releases textures, previews and runtime rendering objects owned by the editor.</summary>
     private void OnDestroy()
     {
+        ClearHeightmapPreview();
+        ResetCaves();
+        ResetTerrainPaintEditor();
         ClearConfirmationBackdrop();
         if (_terrainPreview != null)
             Destroy(_terrainPreview);

@@ -9,14 +9,6 @@ public sealed partial class WorldCreatorWindow
 {
     private bool _fileBrowserPending;
 
-    /// <summary>Opens the game's bundled Windows file picker after the current GUI frame has finished.</summary>
-    private void BrowseTerrainPath(bool folder)
-    {
-        BrowseEditorPath(folder, folder ? "Choose compiled terrain folder" : "Choose " + _terrainKind + " source",
-            folder ? _compiledTerrainPath : _terrainPath, _terrainKind == "Heightmap" ? "" : "png",
-            path => { if (folder) _compiledTerrainPath = path; else _terrainPath = path; });
-    }
-
     /// <summary>Opens the shared game file picker for an editor-owned path after the GUI frame ends.</summary>
     private void BrowseEditorPath(bool folder, string title, string current, string extension, Action<string> selected)
     {

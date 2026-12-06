@@ -14,6 +14,11 @@ public sealed partial class WorldCreatorWindow
     /// <summary>Finishes the Back click before placing the game's confirmation over the editor.</summary>
     private void ConfirmLeaveEditor()
     {
+        if (NativeTerrainBuild.IsRunning)
+        {
+            _status = "Wait for the terrain build to finish.";
+            return;
+        }
         ConfirmEditorAction("Leave editor?", "Return to the World Creator start page?", "Leave",
             () => _pendingScreen = 0, "Keep editing");
     }

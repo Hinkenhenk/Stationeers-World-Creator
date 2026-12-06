@@ -26,9 +26,14 @@ internal sealed partial class WorldProject
         var signature = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 };
         if (png.Length < 24 || !png.Take(signature.Length).SequenceEqual(signature)) throw new InvalidOperationException("The replacement must be a PNG image.");
         var asset = new ProjectAsset(Guid.NewGuid().ToString("N"), "Solid_" + Path.GetFileNameWithoutExtension(field.Value) + ".png", "Surface", "Texture / image", ".png", (byte[])png.Clone());
-        field.Value = asset.RelativePath("Generated");
         ProjectAssets.Add(asset);
-        _textureReplacements.Add(field.Value, asset);
+        AssignProjectTexture(field, asset);
+    }
+
+    private void AssignProjectTexture(Field field, ProjectAsset asset)
+    {
+        field.Value = asset.RelativePath("Generated");
+        _textureReplacements[field.Value] = asset;
         _structureChanged = true;
     }
 

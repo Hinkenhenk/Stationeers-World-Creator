@@ -79,6 +79,17 @@ public sealed partial class WorldCreatorWindow
             }
         }
 
+        GUILayout.Space(10);
+        GUILayout.Label("Compiled terrain", _sectionStyle!);
+        GUILayout.Label("Import the folder Stationeers saved with its numbered terrain files. Select the terrain in the Terrain tab.", _mutedStyle!);
+        if (NativeButton("Import terrain folder…", _buttonStyle!, GUILayout.Width(225)))
+            BrowseEditorPath(true, "Import a compiled terrain folder", _project!.CurrentTerrainFolder ?? "", "",
+                path => ImportLibraryTerrain(path, null));
+        if (_project!.CurrentTerrainFolder is { } current &&
+            NativeButton("Save current terrain to library", _buttonStyle!, GUILayout.Width(250)))
+            ImportLibraryTerrain(current, _name);
+
+        DrawMaterialFolderCreator();
         GUILayout.Space(20);
         GUILayout.Label("Drop folder", _sectionStyle!);
         GUILayout.Label("Drop files here using Explorer, then refresh. Supported files in subfolders are included; originals are left untouched.", _mutedStyle!);
@@ -104,6 +115,17 @@ public sealed partial class WorldCreatorWindow
         if (NativeButton("Refresh library", _buttonStyle!, GUILayout.Width(180), GUILayout.Height(32))) _assetLibraryLoaded = false;
         GUILayout.EndVertical();
         return false;
+    }
+
+    private void ImportLibraryTerrain(string path, string? name)
+    {
+        try
+        {
+            var item = AssetLibrary.ImportCompiledTerrain(path, name);
+            _assetLibraryLoaded = false;
+            _status = "Saved " + item.Name + " to the Asset Library.";
+        }
+        catch (Exception error) { _status = error.Message; }
     }
 
     /// <summary>Filters library entries and offers actions for adding or removing the selected asset.</summary>
@@ -151,6 +173,8 @@ public sealed partial class WorldCreatorWindow
             {
                 try
                 {
+                    if (_project!.SelectedLibraryTerrain?.Id == pendingAsset.Id)
+                        throw new InvalidOperationException("Select a different terrain in the Terrain tab before removing this library copy.");
                     AssetLibrary.Remove(pendingAsset.Id);
                     _pendingAssetRemoveId = null;
                     _assetLibraryLoaded = false;
@@ -173,12 +197,17 @@ public sealed partial class WorldCreatorWindow
             GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
             GUILayout.Label(asset.Name, _mutedStyle!);
             GUILayout.Label(
-                asset.Category + "  ·  " + asset.Kind + "  ·  " + new FileInfo(asset.FullPath).Length.ToString("N0", CultureInfo.InvariantCulture) + " bytes",
+                asset.Category + "  ·  " + asset.Kind + "  ·  " + (asset.TerrainSize > 0
+                    ? $"{asset.TerrainSize} × {asset.TerrainSize} m"
+                    : asset.Kind == AssetLibrary.TerrainMaterialKind ? "Colour · Normal · Roughness"
+                    : new FileInfo(asset.FullPath).Length.ToString("N0", CultureInfo.InvariantCulture) + " bytes"),
                 _mutedStyle!
             );
             GUILayout.EndVertical();
             var inProject = _project!.ProjectAssets.Any(item => item.Id == asset.Id);
-            if (NativeButton(inProject ? "Added" : "Add to project", _buttonStyle!, GUILayout.Width(190), GUILayout.Height(32)) && !inProject)
+            if (asset.TerrainSize > 0 || asset.Kind == AssetLibrary.TerrainMaterialKind)
+                GUILayout.Label("Select in Terrain", _mutedStyle!, GUILayout.Width(190));
+            else if (NativeButton(inProject ? "Added" : "Add to project", _buttonStyle!, GUILayout.Width(190), GUILayout.Height(32)) && !inProject)
             {
                 try
                 {

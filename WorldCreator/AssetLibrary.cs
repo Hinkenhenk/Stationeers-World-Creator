@@ -15,8 +15,9 @@ internal sealed class LibraryAsset
     internal readonly string Kind;
     internal readonly string FileName;
     internal readonly string FullPath;
+    internal readonly int TerrainSize;
     /// <summary>Stores the identity, category and local file path of a reusable library asset.</summary>
-    internal LibraryAsset(string id, string name, string category, string kind, string fileName, string fullPath)
+    internal LibraryAsset(string id, string name, string category, string kind, string fileName, string fullPath, int terrainSize = 0)
     {
         Id = id;
         Name = name;
@@ -24,6 +25,7 @@ internal sealed class LibraryAsset
         Kind = kind;
         FileName = fileName;
         FullPath = fullPath;
+        TerrainSize = terrainSize;
     }
 }
 
@@ -58,7 +60,12 @@ internal static partial class AssetLibrary
                 if (string.IsNullOrWhiteSpace(id) || !Regex.IsMatch(id, "^[a-fA-F0-9]{32}$") || string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(fileName) || !string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal))
                     continue;
                 var path = Path.Combine(DirectoryPath, "Assets", fileName);
-                if (File.Exists(path))
+                if (kind == CompiledTerrainKind && fileName == id && Directory.Exists(path) &&
+                    int.TryParse((string?)element.Attribute("TerrainSize"), out var size) && size > 0)
+                    result.Add(new LibraryAsset(id, name, "Surface", kind, fileName, path, size));
+                else if (kind == TerrainMaterialKind && fileName == id && Directory.Exists(path))
+                    result.Add(new LibraryAsset(id, name, "Surface", kind, fileName, path));
+                else if (kind != CompiledTerrainKind && kind != TerrainMaterialKind && File.Exists(path))
                     result.Add(new LibraryAsset(id, name, Categories.Contains(category) ? category! : "Other", kind ?? "Other", fileName, path));
             }
         }
@@ -91,25 +98,9 @@ internal static partial class AssetLibrary
         var fileName = id + "_" + safeName;
         Directory.CreateDirectory(Path.Combine(DirectoryPath, "Assets"));
         File.Copy(path, Path.Combine(DirectoryPath, "Assets", fileName));
-        var all = existing.Select(asset => new XElement(
-            "Asset",
-            new XAttribute("Id", asset.Id),
-            new XAttribute("Name", asset.Name),
-            new XAttribute("Category", asset.Category),
-            new XAttribute("Kind", asset.Kind),
-            new XAttribute("File", asset.FileName)
-        ))
-            .ToList();
-        all.Add(new XElement(
-            "Asset",
-            new XAttribute("Id", id),
-            new XAttribute("Name", name),
-            new XAttribute("Category", category),
-            new XAttribute("Kind", kind),
-            new XAttribute("File", fileName)
-        ));
-        Save(all);
-        return new LibraryAsset(id, name, category, kind, fileName, Path.Combine(DirectoryPath, "Assets", fileName));
+        var imported = new LibraryAsset(id, name, category, kind, fileName, Path.Combine(DirectoryPath, "Assets", fileName));
+        Save(existing.Append(imported).Select(AssetElement));
+        return imported;
     }
 
     /// <summary>Deletes a user-owned library entry and its stored file.</summary>
@@ -117,18 +108,32 @@ internal static partial class AssetLibrary
     {
         var current = Load();
         var asset = current.FirstOrDefault(item => item.Id == id) ?? throw new FileNotFoundException("Asset is not in the reusable library.");
-        var all = current.Where(item => item.Id != id).Select(item => new XElement(
-            "Asset",
-            new XAttribute("Id", item.Id),
-            new XAttribute("Name", item.Name),
-            new XAttribute("Category", item.Category),
-            new XAttribute("Kind", item.Kind),
-            new XAttribute("File", item.FileName)
-        ))
-            .ToList();
-        Save(all);
-        File.Delete(asset.FullPath);
+        Save(current.Where(item => item.Id != id).Select(AssetElement));
+        if (asset.TerrainSize > 0)
+        {
+            foreach (var file in Directory.EnumerateFiles(asset.FullPath, "Terrain*.dat"))
+                File.Delete(file);
+            Directory.Delete(asset.FullPath);
+        }
+        else if (asset.Kind == TerrainMaterialKind)
+        {
+            foreach (var name in TerrainPaintData.MapNames)
+                File.Delete(Path.Combine(asset.FullPath, name));
+            if (!Directory.EnumerateFileSystemEntries(asset.FullPath).Any())
+                Directory.Delete(asset.FullPath);
+        }
+        else
+            File.Delete(asset.FullPath);
     }
+
+    private static XElement AssetElement(LibraryAsset asset) => new XElement(
+            "Asset",
+            new XAttribute("Id", asset.Id),
+            new XAttribute("Name", asset.Name),
+            new XAttribute("Category", asset.Category),
+            new XAttribute("Kind", asset.Kind),
+            new XAttribute("File", asset.FileName),
+            asset.TerrainSize > 0 ? new XAttribute("TerrainSize", asset.TerrainSize) : null);
 
     /// <summary>Persists the asset catalogue after an import or removal.</summary>
     private static void Save(IEnumerable<XElement> items)

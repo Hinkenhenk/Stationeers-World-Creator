@@ -17,7 +17,8 @@ public sealed partial class WorldCreatorWindow
     {
         var available = Mathf.Max(1f, PageContentWidth - inset);
         var columns = Mathf.Clamp(Mathf.FloorToInt((available + CardSpacing) / (minimumWidth + CardSpacing)), 1, maximumColumns);
-        var width = Mathf.Min(Mathf.Max(minimumWidth, maximumWidth), (available - CardSpacing * (columns - 1)) / columns);
+        var width = Mathf.Min(Mathf.Max(minimumWidth, maximumWidth),
+            Mathf.Floor((available - CardSpacing * (columns - 1)) / columns));
         GUILayout.BeginHorizontal();
         for (var column = 0; column < columns && column < cards.Count; column++)
         {

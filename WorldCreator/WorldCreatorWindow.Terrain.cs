@@ -18,7 +18,14 @@ public sealed partial class WorldCreatorWindow
     /// <summary>Arranges the source-terrain summary and the terrain-file controls.</summary>
     private void DrawTerrainInfo()
     {
-        DrawCardColumns(new Func<bool>[] { DrawTerrainSourceCard, DrawTerrainFilesCard }, draw => draw(), minimumWidth: 700);
+        DrawCardColumns(new Func<bool>[] { DrawTerrainBuildCard, DrawTerrainSourceCard, DrawTerrainFilesCard },
+            draw => draw(), minimumWidth: 420);
+    }
+
+    private bool DrawTerrainBuildCard()
+    {
+        DrawTerrainCompiler(guided: false);
+        return NativeTerrainBuild.IsRunning;
     }
 
     /// <summary>Shows the loaded world's terrain size, maps and source references.</summary>
@@ -26,20 +33,55 @@ public sealed partial class WorldCreatorWindow
     {
         GUILayout.BeginVertical(_cardStyle!, GUILayout.ExpandWidth(true));
         GUILayout.Label("TERRAIN SOURCE", _sectionStyle!);
-        GUILayout.Label("Terrain settings copied from the selected world:");
+        DrawCompiledTerrainPicker(_project!);
+        GUILayout.Space(10);
         if (_project!.TerrainSummary.Count == 0)
         {
             GUILayout.Label("No TerrainSettings entry is defined.");
             GUILayout.EndVertical();
-            return true;
+            return false;
         }
 
-        foreach (var item in _project.TerrainSummary)
+        GUILayout.Label("World size: " + _project.TerrainWorldSize, _mutedStyle!);
+        foreach (var item in _project.TerrainSummary.Skip(2))
             GUILayout.Label(item);
         GUILayout.Space(8);
         GUILayout.Label(_project.TerrainDescription);
         GUILayout.EndVertical();
         return false;
+    }
+
+    private void DrawCompiledTerrainPicker(WorldProject project)
+    {
+        EnsureAssetLibraryLoaded();
+        var assets = _assetLibraryItems.Where(asset => asset.TerrainSize > 0).ToArray();
+        var currentFolder = project.CurrentTerrainFolder;
+        var hasLinkedTerrain = project.SelectedLibraryTerrain == null && project.CompiledTerrainFiles.Count > 0;
+        var labels = new[] { "Use the world's original terrain" }
+            .Concat(assets.Select(asset => $"{asset.Name} · {asset.TerrainSize} m")).ToArray();
+        var selected = Array.FindIndex(assets, asset => asset.Id == project.SelectedLibraryTerrain?.Id) + 1;
+        if (hasLinkedTerrain)
+        {
+            selected = labels.Length;
+            labels = labels.Append(currentFolder == null ? "Linked compiled terrain" : Path.GetFileName(currentFolder)).ToArray();
+        }
+        var next = NativeDropdown("compiled-terrain-library", selected, labels, _buttonStyle!, GUILayout.Height(32), GUILayout.Width(305));
+        if (next != selected)
+        {
+            try
+            {
+                var previousSize = project.TerrainWorldSize;
+                var terrain = next == 0 ? null : assets[next - 1];
+                project.UseLibraryTerrain(terrain);
+                _status = terrain == null ? "Using the world's original terrain." : "Selected " + terrain.Name + ".";
+                if (previousSize != project.TerrainWorldSize)
+                    _status += " World size changed. Review the map masks and landing sites before exporting.";
+            }
+            catch (Exception error) { _status = error.Message; }
+        }
+        if (_assetLibraryError != null) GUILayout.Label(_assetLibraryError, _mutedStyle!);
+        if (assets.Length == 0)
+            GUILayout.Label("Import a compiled terrain folder in the Asset Library.", _mutedStyle!);
     }
 
     /// <summary>Collects terrain-source files or compiled terrain and provides access to the native terrain tools.</summary>
@@ -56,35 +98,14 @@ public sealed partial class WorldCreatorWindow
         GUILayout.EndHorizontal();
         GUILayout.Space(10);
         GUILayout.Label("Source from Asset Libraries", _mutedStyle!);
-        _terrainPath = DrawLibraryAssetDropdown("terrain-source-asset", _terrainPath, _terrainKind == "Heightmap", "Select a library source");
+        _terrainPath = DrawLibraryAssetDropdown("terrain-source-asset", _terrainPath, _terrainKind == "Heightmap", "Select a library source", buttonWidth: 270);
         GUILayout.Space(10);
         GUILayout.Label("Type: Heightmap (.raw/.data), Crust (.png), Cracks (.png), or Lava (.png). Heightmap must match this template's terrain size.");
         GUILayout.Space(10);
-        GUILayout.Label("Compiled terrain folder", _mutedStyle!);
-        GUILayout.BeginHorizontal();
-        _compiledTerrainPath = GUILayout.TextField(_compiledTerrainPath);
-        GUILayout.Space(10);
-        if (NativeButton("Browse…", _buttonStyle!, GUILayout.Width(110), GUILayout.Height(32)))
-            BrowseTerrainPath(true);
-        GUILayout.EndHorizontal();
-        GUILayout.Space(10);
-        if (NativeButton("Use compiled terrain", _buttonStyle!, GUILayout.Width(210), GUILayout.Height(32)))
-        {
-            try
-            {
-                project.SetCompiledTerrainFolder(_compiledTerrainPath);
-                _status = "Validated " + project.CompiledTerrainFiles.Count + " indexed terrain files for world-specific packaging.";
-            }
-            catch (Exception e)
-            {
-                _status = "Compiled terrain rejected: " + e.Message;
-            }
-        }
-
-        GUILayout.Label("Choose the folder saved by Terrain Tools. The export copies indexed Terrain<number>.dat files into this mod.");
+        GUILayout.Label("Select optional source maps here before building terrain.", _mutedStyle!);
         GUILayout.Space(10);
         GUILayout.BeginHorizontal();
-        if (NativeButton("Validate and add source", _buttonStyle!, GUILayout.Width(240), GUILayout.Height(32)))
+        if (NativeButton("Validate and add source", _buttonStyle!, GUILayout.Width(203), GUILayout.Height(32)))
         {
             try
             {
@@ -109,7 +130,7 @@ public sealed partial class WorldCreatorWindow
         }
 
         GUILayout.Space(10);
-        if (NativeButton("Open Terrain Tools", _buttonStyle!, GUILayout.Width(210), GUILayout.Height(32)))
+        if (NativeButton("Open Terrain Tools", _buttonStyle!, GUILayout.Width(168), GUILayout.Height(32)))
             OpenTerrainTools();
         GUILayout.EndHorizontal();
         GUILayout.Space(CardSpacing);
@@ -122,8 +143,7 @@ public sealed partial class WorldCreatorWindow
         foreach (var pair in project.TerrainSourceFiles)
             GUILayout.Label(pair.Key + ": " + Path.GetFileName(pair.Value));
         GUILayout.Space(12);
-        GUILayout.Label("Crust and crack maps are compilation inputs: select the PNG here, then import it in Terrain Tools and select the saved compiled terrain above. They are not separate runtime map fields.", _mutedStyle!);
-        GUILayout.Label("Backsplash map is not a supported terrain setting in this game build.", _mutedStyle!);
+        GUILayout.Label("Build terrain uses any crust, crack and lava source maps added here.", _mutedStyle!);
         if (_terrainKind == "Lava")
             DrawRuntimeLavaControls(project);
         GUILayout.EndVertical();
@@ -173,8 +193,13 @@ public sealed partial class WorldCreatorWindow
     }
 
     /// <summary>Opens the native client editor without requiring its client-only types as build references.</summary>
-    private void OpenTerrainTools()
+    private bool OpenTerrainTools()
     {
+        if (NativeTerrainBuild.IsRunning)
+        {
+            _status = "Wait for the current terrain build to finish.";
+            return false;
+        }
         var gameAssembly = typeof(WorldManager).Assembly;
         var windowType = gameAssembly.GetType("UI.ImGuiUi.ImGuiTerrainUtilityWindow");
         var managerType = gameAssembly.GetType("UI.ImGuiUi.ImGuiWindows.ImGuiWindowManager");
@@ -184,13 +209,14 @@ public sealed partial class WorldCreatorWindow
         if (terrainWindow == null || showingField == null || openMethod == null)
         {
             _status = "The native Terrain Editor is unavailable in this game build.";
-            return;
+            return false;
         }
 
         EditorWindow.Hide();
         if (!(bool)showingField.GetValue(terrainWindow)!)
             openMethod.Invoke(null, new[] { terrainWindow });
         _status = "Opened the game's Terrain Tools. Reopen World Creator from the main menu to continue this project.";
+        return true;
     }
 
     /// <summary>Loads the selected terrain image for preview and reports unsupported or unreadable files.</summary>

@@ -179,7 +179,7 @@ internal sealed partial class WorldProject
         if (terrain == null)
             return;
         MiniMapAssetPath = ResolveImportedAsset((string? )terrain.Element("MiniMap")?.Attribute("Path"));
-        TerrainWorldSize = (string? )terrain.Attribute("WorldSize") ?? "(game default)";
+        _sourceTerrainSize = (string? )terrain.Attribute("WorldSize") ?? "(game default)";
         PointOfInterestCount = _world.Descendants("PointOfInterest").Count();
         foreach (var poi in _world.Descendants("PointOfInterest"))
         {

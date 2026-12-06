@@ -16,6 +16,8 @@ internal sealed partial class WorldProject
         var root = Path.GetFullPath(_sourceAssetRoot!).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         foreach (var attribute in data.DescendantsAndSelf().Attributes("Path"))
         {
+            if (CompiledTerrainFiles.Count > 0 && attribute.Parent?.Name == "TerrainSettings")
+                continue;
             var path = attribute.Value.Replace('\\', '/');
             if (Path.IsPathRooted(path) && !(path.StartsWith("/", StringComparison.Ordinal) && !path.StartsWith("//", StringComparison.Ordinal))) continue;
             var resolved = ResolveImportedAsset(path)!;

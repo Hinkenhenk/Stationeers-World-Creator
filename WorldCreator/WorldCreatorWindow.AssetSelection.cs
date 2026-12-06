@@ -8,7 +8,8 @@ namespace WorldCreator;
 public sealed partial class WorldCreatorWindow
 {
     /// <summary>Selects a compatible library copy while keeping all filesystem import controls on Asset Libraries.</summary>
-    private string DrawLibraryAssetDropdown(string key, string currentPath, bool terrainData, string emptyLabel, string? retainedPath = null, bool celestial = false)
+    private string DrawLibraryAssetDropdown(string key, string currentPath, bool terrainData, string emptyLabel, string? retainedPath = null,
+        bool celestial = false, string retainedLabel = "Current project texture", float buttonWidth = 0)
     {
         EnsureAssetLibraryLoaded();
         var items = _assetLibraryItems.Where(asset => terrainData
@@ -20,10 +21,11 @@ public sealed partial class WorldCreatorWindow
         if (!string.IsNullOrEmpty(retainedPath) && !paths.Contains(retainedPath!))
         {
             paths.Add(retainedPath!);
-            labels.Add("Current project texture");
+            labels.Add(retainedLabel);
         }
         var selected = Math.Max(0, paths.IndexOf(currentPath));
-        var next = NativeDropdown(key, selected, labels.ToArray(), _buttonStyle!, GUILayout.Height(32), GUILayout.ExpandWidth(true));
+        var width = buttonWidth > 0 ? GUILayout.Width(buttonWidth) : GUILayout.ExpandWidth(true);
+        var next = NativeDropdown(key, selected, labels.ToArray(), _buttonStyle!, GUILayout.Height(32), width);
         if (_assetLibraryError != null) GUILayout.Label(_assetLibraryError, _mutedStyle!);
         if (items.Length == 0) GUILayout.Label("Import compatible files on Asset Libraries first.", _mutedStyle!);
         return next >= 0 && next < paths.Count ? paths[next] : currentPath;
@@ -31,10 +33,13 @@ public sealed partial class WorldCreatorWindow
 
     /// <summary>Shows a small raw texture preview alongside the celestial appearance picker.</summary>
     private string DrawCelestialTexturePicker(string key, string path, string emptyLabel, bool isStar, string? retainedPath = null)
+        => DrawLibraryTexturePicker(key, path, emptyLabel, isStar, retainedPath, celestial: true);
+
+    private string DrawLibraryTexturePicker(string key, string path, string emptyLabel, bool isStar = false, string? retainedPath = null, bool celestial = false)
     {
         GUILayout.BeginHorizontal();
         GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
-        path = DrawLibraryAssetDropdown(key, path, false, emptyLabel, retainedPath ?? path, celestial: true);
+        path = DrawLibraryAssetDropdown(key, path, false, emptyLabel, retainedPath ?? path, celestial: celestial);
         GUILayout.EndVertical();
         GUILayout.Space(8f);
         var thumbnail = GUILayoutUtility.GetRect(52f, 38f, GUILayout.ExpandWidth(false));
