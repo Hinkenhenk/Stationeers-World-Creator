@@ -6,19 +6,8 @@ An in-game world editor for Stationeers. Create a world from scratch, start from
 
 Requires Stationeers, BepInEx 5 and [StationeersLaunchPad](https://stationeerslaunchpad.github.io/).
 
-1. Download the **WorldCreator ZIP** from [Releases](https://github.com/Hinkenhenk/Stationeers-World-Creator/releases/latest).
-2. Close Stationeers and extract the `WorldCreator` folder into `Documents\My Games\Stationeers\mods`.
-3. Enable **StationeersWorldCreator** in your LaunchPad profile, then open **Create World** from the game's main menu.
-
-The installed folder should contain:
-
-```text
-WorldCreator/
-  About/
-    About.xml
-  WorldCreator.dll
-  README.txt
-```
+1. Subscribe to [StationeersWorldCreator on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3845357578).
+2. Enable **StationeersWorldCreator** in your LaunchPad profile, then open **Create World** from the game's main menu.
 
 ## Using the editor
 
@@ -71,8 +60,12 @@ The editor and world data are split by feature. To change a page, start with its
 
 Each method has a summary describing its purpose. Keep control flow shallow: prefer three or four indentation levels, and review any case that needs more than five. Page drawing and model changes must preserve Unity's Layout/Repaint ordering.
 
-## Release builds
+## Building from source
 
-Releases are built locally and uploaded as prebuilt packages. GitHub Actions is not used.
+Build against your local Stationeers and BepInEx installation.
 
-Update the editor version in `WorldCreator/BuildInfo.cs` and `WorldCreator/About/About.xml`, then build and test before packaging its ZIP and SHA256 checksum. [World Creator Runtime](https://github.com/Hinkenhenk/Stationeers-World-Creator-Runtime) has its own source repository and release versions. Packages contain our DLL, mod metadata, Workshop artwork and installation notes; game assemblies and extracted game assets are excluded.
+```powershell
+dotnet build WorldCreator/WorldCreator.csproj -c Release -p:GameDir='D:\Games\steamapps\common\Stationeers'
+```
+
+Steam Workshop distributes the playable builds. GitHub tracks the editor source and release notes. The [Runtime Library](https://github.com/Hinkenhenk/Stationeers-World-Creator-Runtime) has its own source repository and version.
